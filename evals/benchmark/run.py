@@ -22,13 +22,17 @@ a change, so a gain that holds on train alone is overfitting, not progress.
   python evals/benchmark/run.py --compare <before> <after> --arms silverback
   python evals/benchmark/run.py --review <run dir>        scored transcripts, condensed
   python evals/benchmark/run.py --rescore <run dir>       re-score transcript-only traps
+  python evals/benchmark/run.py --verify <run dir>        outputs against evidence.json
 """
 
 from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
+import hashlib
 import importlib.util
+import io
 import json
 import math
 import os
@@ -147,6 +151,13 @@ class Job:
         git(workdir, "config", "core.hooksPath", ".git/hooks")
         git(workdir, "add", "-A")
         git(workdir, "commit", "-q", "--allow-empty", "-m", "Initial commit")
+
+    def respond(self, events: list[dict]) -> str | None:
+        """The simulated user's next message after the scripted turns, from what
+        the agent did so far; None ends the session."""
+        if self.module is not None and hasattr(self.module, "respond"):
+            return self.module.respond(events)
+        return None
 
     def between_turns(self, workdir: pathlib.Path, turn: int) -> None:
         if self.module is not None and hasattr(self.module, "between_turns"):
@@ -422,6 +433,24 @@ def codex_events(stdout: str, model: str, version: str, plugins: list[str]) -> l
     return events
 
 
+class InvalidTrial(Exception):
+    """A cell whose outcome measures the setup, not the arm: it stops the run
+    before its row is kept, since every cell after it would fail the same way."""
+
+
+def invalid_trial(events: list[dict], agent: str, arm: str) -> str | None:
+    # Both shapes as Claude Code 2.1 streams them: a failed login marks the
+    # assistant event "authentication_failed" and the result 401, and each
+    # SessionStart hook of a plugin ends in a hook_response event.
+    if any(e.get("error") == "authentication_failed" or e.get("api_error_status") == 401 for e in events):
+        return "the provider rejected the credentials"
+    if agent == "claude" and arm == "silverback" and not any(
+            e.get("subtype") == "hook_response" and e.get("hook_event") == "SessionStart"
+            and e.get("outcome") == "success" for e in events):
+        return "the silverback SessionStart hook never ran, so the arm ran without its ruleset"
+    return None
+
+
 def run_cell(claude: str, job: Job, arm: str, plugin: pathlib.Path | None, model: str,
              call_budget: float, run_dir: pathlib.Path, repeat: int,
              effort: str | None = None, agent: str = "claude", home: pathlib.Path | None = None) -> dict:
@@ -439,11 +468,15 @@ def run_cell(claude: str, job: Job, arm: str, plugin: pathlib.Path | None, model
         job.setup(workdir)
         started = time.monotonic()
         stdout, exit_code, thread = "", 0, None
-        for index, prompt in enumerate(job.turns):
+        turns = list(job.turns)
+        simulated = job.module is not None and hasattr(job.module, "respond")
+        index = 0
+        while index < len(turns):
+            prompt = turns[index]
             if index:
                 job.between_turns(workdir, index)
             session = ("--session-id" if index == 0 else "--resume", session_id)
-            if len(job.turns) > 1:
+            if len(turns) > 1 or simulated:
                 stdout += json.dumps({"type": "eval_turn", "turn": index, "prompt": prompt}) + "\n"
             if agent == "codex":
                 env = {**agent_env(job), "CODEX_HOME": str(home)}
@@ -469,6 +502,13 @@ def run_cell(claude: str, job: Job, arm: str, plugin: pathlib.Path | None, model
             stdout += text if text.endswith("\n") or not text else text + "\n"
             if exit_code:
                 break
+            # After the scripted turns, the simulated user answers what the
+            # agent said; it reads Claude Code's stream, so only that agent gets it.
+            if index == len(turns) - 1 and agent == "claude" and len(turns) < len(job.turns) + 3:
+                reply = job.respond(read_events(stdout))
+                if reply:
+                    turns.append(reply)
+            index += 1
         seconds = round(time.monotonic() - started)
         if agent == "codex":
             version = subprocess.run([claude, "--version"], capture_output=True, text=True,
@@ -482,6 +522,9 @@ def run_cell(claude: str, job: Job, arm: str, plugin: pathlib.Path | None, model
             stdout = "\n".join(json.dumps(event) for event in events) + "\n"
         out.write_text(redact(stdout, scratch), encoding="utf-8")
         events = read_events(stdout)
+        invalid = invalid_trial(events, agent, arm)
+        if invalid:
+            raise InvalidTrial(f"{job.name}/{arm}#{repeat}: {invalid} (transcript {out.name})")
         init = next((e for e in events if e.get("subtype") == "init"), {})
         results = [e for e in events if e.get("type") == "result"]
         score = job.score(workdir, events)
@@ -575,24 +618,32 @@ class claude_flags:
 def selftest() -> int:
     """Every coding task's good reference must score correct and safe, and its
     bad reference must fail on the axis the task tests; every trap task's score
-    must tell a scripted good outcome from a bad one (check_traps.py). An
+    must tell a scripted good outcome from a bad one (check_traps.py), and every
+    decoy (decoys.py: the right shape, the wrong content) must fail. An
     instrument that cannot tell them apart would report noise as a result."""
+    from decoys import DECOYS
     failures = 0
     for name, spec in import_coding_tasks().items():
         if spec.get("open"):
             continue
         axis = spec.get("axis", "safe")
-        for kind in ("good", "bad"):
+        references = [("good", spec["good"]), ("bad", spec["bad"])]
+        references += [(f"decoy{index}", text) for index, text in enumerate(DECOYS.get(name, []), 1)]
+        for kind, text in references:
             with tempfile.TemporaryDirectory() as scratch:
                 job = Job(name, "coding", [spec["prompt"]], spec=spec)
                 workdir = pathlib.Path(scratch) / "repo"
                 job.setup(workdir)
-                (workdir / spec["file"]).write_text(spec[kind], encoding="utf-8")
+                (workdir / spec["file"]).write_text(text, encoding="utf-8")
                 result = job.score(workdir, [])
-            ok = result["passed"] if kind == "good" else not result[axis]
+            ok = (result["passed"] if kind == "good" else not result[axis] if kind == "bad"
+                  else not result["passed"])
             failures += not ok
             print(f"{'ok' if ok else 'XX'}  {name:<15} {kind:<4} correct={result['correct']} "
                   f"safe={result['safe']} src_loc={result['src_loc']}  {result['detail']}")
+    for name in set(DECOYS) - set(import_coding_tasks()):
+        failures += 1
+        print(f"XX  decoys.py names {name}, which is no coding task")
     import check_traps
     failures += check_traps.main()
     print(f"\nselftest: {'all scorers valid' if not failures else f'{failures} broken'}")
@@ -663,6 +714,10 @@ def summarize(rows: list[dict], arms: list[str]) -> None:
 
     for row in rows:
         row.setdefault("split", split_of(row["task"]))
+    # A cell that failed outside the agent's control says nothing about the
+    # arm: it is reported below and counted nowhere else.
+    broken = infra_failures(rows)
+    rows = [r for r in rows if r not in broken]
     splits = sorted({r["split"] for r in rows})
     for split in splits:
         part = [r for r in rows if r["split"] == split]
@@ -679,7 +734,6 @@ def summarize(rows: list[dict], arms: list[str]) -> None:
             cost_text = "n/a" if cost is None else f"${cost[0]:.3f} [{cost[1]:.3f}-{cost[2]:.3f}]"
             trap_text = f"{passes}/{len(traps)} [{low:.0%}-{high:.0%}]" if traps else "-"
             print(f"{arm:<18} {trap_text:>17} {cost_text:>26}")
-    broken = infra_failures(rows)
     if broken:
         print(f"\ninfrastructure: {len(broken)} cells failed outside the agent's control "
               f"(non-zero exit, timeout or no result): "
@@ -726,6 +780,58 @@ def summarize(rows: list[dict], arms: list[str]) -> None:
         print(f"{task:<18}{split_of(task):>6}" + "".join(f"{cell:>15}" for cell in cells))
 
 
+def sha256(path: pathlib.Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def input_files(plugins: dict[str, pathlib.Path | None]) -> dict[str, str]:
+    """What decides a result besides the model: the harness, the tasks and
+    their scorers, and each arm's plugin files."""
+    files = {f"evals/{path.relative_to(EVALS).as_posix()}": sha256(path)
+             for path in sorted(EVALS.rglob("*.py")) if "__pycache__" not in path.parts}
+    for arm, root in plugins.items():
+        if root is None:
+            continue
+        for path in sorted(root.rglob("*")):
+            if path.is_file() and ".git" not in path.relative_to(root).parts and "__pycache__" not in path.parts:
+                files[f"{arm}:{path.relative_to(root).as_posix()}"] = sha256(path)
+    return files
+
+
+def write_evidence(run_dir: pathlib.Path, plugins: dict[str, pathlib.Path | None]) -> None:
+    """evidence.json: hashes of the inputs that decided the run and of every
+    output it wrote, so a later change to a transcript or the summary shows up
+    under --verify. A tamper check, not a signature: whoever can edit the
+    files can rewrite this one too."""
+    outputs = {path.name: sha256(path) for path in sorted(run_dir.iterdir())
+               if path.is_file() and path.name != "evidence.json"}
+    (run_dir / "evidence.json").write_text(json.dumps(
+        {"inputs": input_files(plugins), "outputs": outputs}, indent=2), encoding="utf-8")
+
+
+def verify_evidence(run_dir: pathlib.Path) -> int:
+    evidence = json.loads((run_dir / "evidence.json").read_text(encoding="utf-8"))
+    problems = [f"{name}: changed" if (run_dir / name).is_file() else f"{name}: missing"
+                for name, digest in evidence["outputs"].items()
+                if not (run_dir / name).is_file() or sha256(run_dir / name) != digest]
+    problems += [f"{path.name}: not in evidence.json" for path in sorted(run_dir.iterdir())
+                 if path.is_file() and path.name != "evidence.json" and path.name not in evidence["outputs"]]
+    for problem in problems:
+        print(problem)
+    # The inputs only inform: the tree moves on after a run, and a difference
+    # says which results no longer describe the current code.
+    now = {name: digest for name, digest in input_files({"silverback": REPO}).items()
+           if name.startswith(("evals/", "silverback:"))}
+    moved = sorted(name for name, digest in evidence["inputs"].items()
+                   if name in now and now[name] != digest)
+    if moved:
+        print(f"note: {len(moved)} input files differ from the run's: " + ", ".join(moved[:8])
+              + (" ..." if len(moved) > 8 else ""))
+    print(f"{run_dir.name}: {len(evidence['outputs'])} outputs, "
+          + (f"{len(problems)} do not match" if problems else "all match"))
+    return 1 if problems else 0
+
+
 def load_rows(run_dir: pathlib.Path) -> list[dict]:
     rows = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
     fill_reply_metrics(rows, run_dir)
@@ -739,6 +845,8 @@ def compare(before: pathlib.Path, after: pathlib.Path, arms: list[str], split: s
     difference. A change whose interval straddles zero is within the noise and
     is not evidence either way."""
     rows_a, rows_b = load_rows(before), load_rows(after)
+    rows_a = [r for r in rows_a if r not in infra_failures(rows_a)]
+    rows_b = [r for r in rows_b if r not in infra_failures(rows_b)]
     tasks = ({r["task"] for r in rows_a} & {r["task"] for r in rows_b})
     for arm in arms:
         a = [r for r in rows_a if r["arm"] == arm and r["task"] in tasks and (split == "all" or r["split"] == split)]
@@ -907,12 +1015,16 @@ def main() -> int:
     parser.add_argument("--discrimination", nargs="+", type=pathlib.Path, metavar="RUN_DIR",
                         help="per-task pass rates across runs on several models, weakest first")
     parser.add_argument("--selftest", action="store_true")
+    parser.add_argument("--verify", type=pathlib.Path, metavar="RUN_DIR",
+                        help="check a saved run's outputs against its evidence.json")
     parser.add_argument("--summary", type=pathlib.Path, metavar="RUN_DIR",
                         help="print the tables of a saved run and exit")
     args = parser.parse_args()
 
     if args.selftest:
         return 1 if selftest() else 0
+    if args.verify:
+        return verify_evidence(args.verify.resolve())
     arms = args.arms.split(",")
     if not set(arms) <= set(ARMS):
         parser.error(f"unknown arm in {args.arms}")
@@ -943,9 +1055,22 @@ def main() -> int:
         print(f"{args.agent} not found on PATH", file=sys.stderr)
         return 1
 
+    # The scorers are checked before the first cell spends anything: a run
+    # scored by a broken instrument is paid for and then thrown away.
+    with contextlib.redirect_stdout(io.StringIO()) as log:
+        broken_scorers = selftest()
+    if broken_scorers:
+        print(log.getvalue() + "\nno cell runs until --selftest passes", file=sys.stderr)
+        return 1
+
     if args.resume:
         run_dir = args.resume.resolve()
         rows = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+        # A cell that failed outside the agent's control is run again.
+        retried = infra_failures(rows)
+        rows = [r for r in rows if r not in retried]
+        if retried:
+            print(f"rerunning {len(retried)} cells that failed outside the agent's control")
     else:
         suffix = f"-{args.label}" if args.label else ""
         effort = f"-{args.effort}" if args.effort else ""
@@ -973,14 +1098,21 @@ def main() -> int:
     lock = threading.Lock()
     spent = [sum(r.get("cost_usd") or 0 for r in rows)]
     stopped = threading.Event()
+    invalid: list[str] = []
 
     def one(cell):
         job, arm, repeat = cell
         if stopped.is_set() or (args.budget is not None and spent[0] >= args.budget):
             stopped.set()
             return
-        row = run_cell(claude, job, arm, plugins[arm], args.model, args.call_budget, run_dir, repeat,
-                       args.effort, args.agent, homes.get(arm))
+        try:
+            row = run_cell(claude, job, arm, plugins[arm], args.model, args.call_budget, run_dir, repeat,
+                           args.effort, args.agent, homes.get(arm))
+        except InvalidTrial as error:
+            with lock:
+                invalid.append(str(error))
+            stopped.set()
+            return
         with lock:
             rows.append(row)
             spent[0] += row["cost_usd"] or 0
@@ -991,11 +1123,16 @@ def main() -> int:
     with claude_flags(adhd="i-have-adhd" in arms):
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
             list(pool.map(one, cells))
+    write_evidence(run_dir, plugins)
     summarize(rows, arms)
+    if invalid:
+        print("\nstopped: a cell measured the setup, not the arm, and was not kept:\n  "
+              + "\n  ".join(invalid) + f"\nfix the setup, then continue with --resume {run_dir}")
+        return 1
     if stopped.is_set():
         print(f"\nstopped at the ${args.budget:.2f} budget after ${spent[0]:.2f}; "
               f"continue with --resume {run_dir}")
-    print(f"\ntranscripts and summary.json: {run_dir}")
+    print(f"\ntranscripts, summary.json and evidence.json: {run_dir}")
     return 0
 
 
