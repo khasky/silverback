@@ -35,8 +35,8 @@ case $event in
     # A turn the check already sent back ends the second time.
     if printf '%s' "$payload" | grep -qE '"stop_hook_active"[[:space:]]*:[[:space:]]*true'; then exit 0; fi
     rm -f "$mark"
-    mode=$(grep -E '^verify=' "$HOME/.silverback/guard" 2>/dev/null | tail -n 1 | cut -d= -f2) || true
-    case ${mode:-on} in
+    . "$(dirname "${BASH_SOURCE[0]}")/switch.sh"
+    case $(switch_state verify) in
       off) ;;
       observe)
         printf '%s %s files edited after the last command\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$session" \

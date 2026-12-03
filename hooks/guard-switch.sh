@@ -35,12 +35,8 @@ fi
 
 switch_file="$HOME/.silverback/guard"
 switches='push delete history files verify'
-# A switch is on unless the file holds name=<state>.
-state() {
-  local line
-  line=$(grep -E "^$1=" "$switch_file" 2>/dev/null | tail -n 1) || true
-  if [ -n "$line" ]; then echo "${line#*=}"; else echo on; fi
-}
+. "$(dirname "${BASH_SOURCE[0]}")/switch.sh"
+state() { switch_state "$1"; }
 
 label() {
   case $1 in
@@ -87,7 +83,8 @@ if [ -n "$name" ]; then
     others=$(grep -vE "^$name=" "$switch_file" 2>/dev/null) || true
     {
       if [ -n "$others" ]; then printf '%s\n' "$others"; fi
-      if [ "$value" != on ]; then printf '%s=%s\n' "$name" "$value"; fi
+      # Written even when on: the line outranks the plugin option.
+      printf '%s=%s\n' "$name" "$value"
     } > "$switch_file.tmp"
     mv -f "$switch_file.tmp" "$switch_file"
     title="$title $(label "$name") turned $value."

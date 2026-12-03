@@ -35,7 +35,8 @@ function Write-Decision([string]$message, [string]$switch) {
 }
 
 try {
-  $payload = $raw | ConvertFrom-Json
+  $toolInput = ($raw | ConvertFrom-Json).tool_input
+  if ($toolInput -is [string]) { $toolInput = $toolInput | ConvertFrom-Json }
 } catch {
   # A payload that names a command the guard cannot read (cut off, or in a
   # shape it does not parse) goes to the user rather than through unchecked.
@@ -44,8 +45,6 @@ try {
   }
   exit 0
 }
-$toolInput = $payload.tool_input
-if ($toolInput -is [string]) { $toolInput = $toolInput | ConvertFrom-Json }
 $command = [string]$toolInput.command
 if (-not $command) { exit 0 }
 # A newline separates commands the way ; does. Known ceiling: a command
@@ -178,12 +177,9 @@ $askRules = @(
      Message = 'this deletes a branch whether or not it was merged. Approve only if you asked for it.'
      Switch = 'history' }
 )
-$userHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }
-$switchFile = Join-Path $userHome '.silverback/guard'
-$switchesOff = @()
-if (Test-Path -LiteralPath $switchFile) { $switchesOff = @(Get-Content -LiteralPath $switchFile) }
+. "$PSScriptRoot/switch.ps1"
 foreach ($rule in $askRules) {
-  if ($rule.Switch -and $switchesOff -contains "$($rule.Switch)=off") { continue }
+  if ($rule.Switch -and (Get-SwitchState $rule.Switch) -eq 'off') { continue }
   if ((Test-Command $rule.Pattern) -and (-not $rule.Also -or (Test-Command $rule.Also)) -and
       (-not $rule.Unless -or -not (Test-Command $rule.Unless))) {
     Write-Decision $rule.Message $rule.Switch

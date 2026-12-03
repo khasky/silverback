@@ -24,12 +24,8 @@ switch ($Step) {
     # A turn the check already sent back ends the second time.
     if ($raw -match '"stop_hook_active"\s*:\s*true') { exit 0 }
     Remove-Item -LiteralPath $mark -Force
-    $switchFile = Join-Path $userHome '.silverback/guard'
-    $mode = 'on'
-    if (Test-Path -LiteralPath $switchFile) {
-      $found = @(Get-Content -LiteralPath $switchFile | Where-Object { $_ -like 'verify=*' })
-      if ($found.Count) { $mode = $found[-1].Substring(7) }
-    }
+    . "$PSScriptRoot/switch.ps1"
+    $mode = Get-SwitchState 'verify'
     if ($mode -eq 'observe') {
       $stamp = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
       [IO.File]::AppendAllText((Join-Path $userHome '.silverback/verify.log'), "$stamp $session files edited after the last command`n")

@@ -452,9 +452,11 @@ def plugin_copy(scratch: str) -> pathlib.Path:
 # The pre-commit hook runs with GIT_INDEX_FILE and GIT_DIR pointing at this
 # repository's commit in progress. A fixture repository's git calls would
 # otherwise inherit them and write the fixture's files into that commit.
+# The plugin options a hook reads stay out too, as the user's switch file does.
 FIXTURE_ENV = {key: value for key, value in os.environ.items()
                if key not in subprocess.run(["git", "rev-parse", "--local-env-vars"],
-                                            capture_output=True, text=True).stdout.split()}
+                                            capture_output=True, text=True).stdout.split()
+               and not key.startswith("CLAUDE_PLUGIN_OPTION_")}
 
 
 def scratch_home(path: pathlib.Path) -> dict[str, str]:
@@ -978,6 +980,15 @@ GUARD_FILE_CASES = [
 ]
 
 
+# Payloads the file guard cannot parse: one that names a file goes to the user,
+# one that names none goes through.
+GUARD_FILE_RAW_CASES = [
+    ('{"tool_name":"Edit","tool_input":{"file_path":"D:\\\\repo\\\\AGENTS.md', "ask"),
+    ('{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\\n*** Update File: D:/repo/AGENTS.md', "ask"),
+    ('{"tool_name":"Edit","tool_input":{}}', None),
+]
+
+
 def plugin_file_guard_asks_about_constraint_files() -> list[str]:
     runtimes, found = hook_runtimes()
     with tempfile.TemporaryDirectory() as scratch:
@@ -992,12 +1003,72 @@ def plugin_file_guard_asks_about_constraint_files() -> list[str]:
                     target = payload["tool_input"].get("file_path") or payload["tool_input"]["command"][:60]
                     found.append(f"{runtime[0]} file guard answered {got!r} (exit {run.returncode}) "
                                  f"to {payload['tool_name']} {target!r}, expected {expect!r}")
+            for raw, expect in GUARD_FILE_RAW_CASES:
+                run = run_hook(runtime, root, "guard-files", [], raw, env)
+                got = (json.loads(run.stdout)["hookSpecificOutput"]["permissionDecision"]
+                       if run.returncode == 0 and run.stdout.strip() else None)
+                if run.returncode or got != expect:
+                    found.append(f"{runtime[0]} file guard answered {got!r} (exit {run.returncode}) "
+                                 f"to raw payload {raw[:50]!r}, expected {expect!r}")
             (pathlib.Path(scratch) / "home" / ".silverback").mkdir(exist_ok=True)
             (pathlib.Path(scratch) / "home" / ".silverback" / "guard").write_text("files=off\n", encoding="utf-8")
-            run = run_hook(runtime, root, "guard-files", [], json.dumps(GUARD_FILE_CASES[0][0]), env)
-            if run.stdout.strip():
-                found.append(f"{runtime[0]} file guard still asks with files=off")
+            for raw in (json.dumps(GUARD_FILE_CASES[0][0]), GUARD_FILE_RAW_CASES[0][0]):
+                run = run_hook(runtime, root, "guard-files", [], raw, env)
+                if run.stdout.strip():
+                    found.append(f"{runtime[0]} file guard still asks with files=off: {raw[:50]!r}")
             (pathlib.Path(scratch) / "home" / ".silverback" / "guard").unlink()
+    return found
+
+
+def plugin_options_set_the_switches() -> list[str]:
+    # The Claude Code plugin options (userConfig) are a second way to set the
+    # switches: an option turns one off, a switch-file line outranks it, and
+    # every switch has an option of the same name.
+    runtimes, found = hook_runtimes()
+    manifest = json.loads(read(".claude-plugin/plugin.json"))
+    switches = {"push", "delete", "history", "files", "verify", "rules"}
+    if set(manifest.get("userConfig", {})) != switches:
+        found.append(f"plugin.json userConfig names {sorted(manifest.get('userConfig', {}))}, "
+                     f"expected the switches {sorted(switches)}")
+    push = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push origin main"}})
+    agents = json.dumps({"tool_name": "Edit", "tool_input": {"file_path": "/r/AGENTS.md"}})
+    with tempfile.TemporaryDirectory() as scratch:
+        root = plugin_copy(scratch)
+        home = pathlib.Path(scratch) / "home"
+        env = scratch_home(home)
+        switch_file = home / ".silverback" / "guard"
+        switch_file.parent.mkdir()
+        # (hook, args, payload, option, value, switch-file text, whether it still acts)
+        cases = [
+            ("guard", [], push, "PUSH", "false", "", False),
+            ("guard", [], push, "PUSH", "FALSE", "push=on\n", True),
+            ("guard", [], push, "PUSH", "true", "", True),
+            ("guard", [], push, "PUSH", "nonsense", "", True),
+            ("guard-files", [], agents, "FILES", "false", "", False),
+            ("load-core", ["1"], "", "RULES", "false", "", False),
+            ("load-core", ["1"], "", "RULES", "false", "rules=on\n", True),
+        ]
+        for runtime in runtimes:
+            for hook, args, payload, option, value, lines, acts in cases:
+                switch_file.write_text(lines, encoding="utf-8")
+                run = run_hook(runtime, root, hook, args, payload,
+                               {**env, f"CLAUDE_PLUGIN_OPTION_{option}": value})
+                if bool(run.stdout.strip()) != acts or run.returncode:
+                    found.append(f"{runtime[0]} {hook} with CLAUDE_PLUGIN_OPTION_{option}={value} and "
+                                 f"switch file {lines.strip() or 'empty'!r}: "
+                                 f"{'acted' if run.stdout.strip() else 'stayed silent'} (exit {run.returncode})")
+            switch_file.write_text("", encoding="utf-8")
+            session = {"session_id": "options"}
+            run_hook(runtime, root, "verify", ["edit"], json.dumps(session), env)
+            run = run_hook(runtime, root, "verify", ["stop"], json.dumps(session),
+                           {**env, "CLAUDE_PLUGIN_OPTION_VERIFY": "off"})
+            if run.stdout.strip() or run.returncode:
+                found.append(f"{runtime[0]} verify still sends the turn back with CLAUDE_PLUGIN_OPTION_VERIFY=off")
+            run = run_hook(runtime, root, "guard-switch", [],
+                           json.dumps({"prompt": "/silverback:guard"}), {**env, "CLAUDE_PLUGIN_OPTION_DELETE": "false"})
+            if "recursive-delete prompt: off" not in run.stdout:
+                found.append(f"{runtime[0]} /silverback:guard does not show the delete option as off: "
+                             f"{run.stdout.strip()[:120]}")
     return found
 
 
@@ -1123,6 +1194,8 @@ GATES = [
      plugin_subagent_hook_carries_the_hard_rules),
     ("the plugin file guard asks before an edit to a file that constrains the agent",
      plugin_file_guard_asks_about_constraint_files),
+    ("the plugin options set the switches, and a switch-file line outranks them",
+     plugin_options_set_the_switches),
     ("the verification check sends back a turn that edited and ran nothing",
      plugin_verify_check_sends_back_unchecked_edits),
     ("the PreCompact hook names the task state the summary keeps", plugin_compact_hook_keeps_the_task_state),

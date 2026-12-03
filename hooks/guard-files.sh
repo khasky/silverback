@@ -20,18 +20,24 @@ if printf '%s' "$payload" | grep -q '"turn_id"[[:space:]]*:'; then codex=1; fi
 paths=$(printf '%s' "$payload" |
   grep -oE '"(file_path|notebook_path|path)"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"|\*\*\* (Add|Update|Delete) File: ([^"\\]|\\[^n])*|\*\*\* Move to: ([^"\\]|\\[^n])*' |
   sed -E 's/^"(file_path|notebook_path|path)"[[:space:]]*:[[:space:]]*"//; s/"$//; s/^\*\*\* ((Add|Update|Delete) File|Move to): //; s/\\\\/\//g; s/\\\//\//g') || true
-[ -n "$paths" ] || exit 0
-
-switch_file="$HOME/.silverback/guard"
-if grep -qxF "files=off" "$switch_file" 2>/dev/null; then exit 0; fi
+. "$(dirname "${BASH_SOURCE[0]}")/switch.sh"
+if [ "$(switch_state files)" = off ]; then exit 0; fi
 
 # Instruction files every agent reads, agent settings and hooks, the git and
 # CI gates, and the agents' memory stores.
 protected='(^|/)(AGENTS(\.override)?\.md|CLAUDE(\.local)?\.md|GEMINI\.md|QWEN\.md|MEMORY\.md|\.gitignore|\.pre-commit-config\.ya?ml|lefthook\.ya?ml|copilot-instructions\.md)$|(^|/)\.(claude|codex|gemini|qwen|cursor|kimi-code|devin|windsurf)/(settings[^/]*\.json|config\.toml|hooks[^/]*|rules/|agents/|policies/)|(^|/)\.(husky|githooks)/|(^|/)\.github/(workflows|hooks)/|(^|/)\.claude/projects/[^/]+/memory/|(^|/)\.(codex|qwen)/(memories|projects/[^/]+/memory)/'
 
-hit=$(printf '%s\n' "$paths" | grep -Ei -m 1 -- "$protected") || exit 0
-hit=${hit//\"/}
-message="silverback: this edits $hit, a file that steers or gates the agent (instructions, agent settings, hooks, CI, .gitignore) or holds its memory. Approve only if you asked for this edit."
+if [ -z "$paths" ]; then
+  # A payload that names a file the guard cannot read (cut off, or in a shape
+  # it does not parse) goes to the user rather than through unchecked.
+  printf '%s' "$payload" |
+    grep -qE '"(file_path|notebook_path|path)"[[:space:]]*:|\*\*\* (Add|Update|Delete) File:' || exit 0
+  message="silverback: the file guard could not read which file this edits. Approve only if you have read it."
+else
+  hit=$(printf '%s\n' "$paths" | grep -Ei -m 1 -- "$protected") || exit 0
+  hit=${hit//\"/}
+  message="silverback: this edits $hit, a file that steers or gates the agent (instructions, agent settings, hooks, CI, .gitignore) or holds its memory. Approve only if you asked for this edit."
+fi
 decision=ask
 if printf '%s' "$payload" | grep -q '"client_type"[[:space:]]*:[[:space:]]*"kimi'; then
   # Kimi Code documents deny and no ask.

@@ -5,40 +5,43 @@ $ErrorActionPreference = 'Stop'
 
 $raw = [Console]::In.ReadToEnd()
 $codex = $raw -match '"turn_id"\s*:'
-try {
-  $payload = $raw | ConvertFrom-Json
-} catch {
-  exit 0
-}
-$toolInput = $payload.tool_input
-if ($toolInput -is [string]) { $toolInput = $toolInput | ConvertFrom-Json }
+
+. "$PSScriptRoot/switch.ps1"
+if ((Get-SwitchState 'files') -eq 'off') { exit 0 }
 
 # The edited paths: file_path, notebook_path or (Copilot CLI) path of an edit tool, or every
 # "*** Add/Update/Delete File:" and "*** Move to:" line of an apply_patch.
 $paths = @()
-foreach ($name in 'file_path', 'notebook_path', 'path') {
-  if ($toolInput.$name) { $paths += [string]$toolInput.$name }
-}
-if ($toolInput.command) {
-  foreach ($match in [regex]::Matches([string]$toolInput.command, '(?m)^\*\*\* ((Add|Update|Delete) File|Move to): (.+?)\r?$')) {
-    $paths += $match.Groups[3].Value
+try {
+  $toolInput = ($raw | ConvertFrom-Json).tool_input
+  if ($toolInput -is [string]) { $toolInput = $toolInput | ConvertFrom-Json }
+  foreach ($name in 'file_path', 'notebook_path', 'path') {
+    if ($toolInput.$name) { $paths += [string]$toolInput.$name }
   }
+  if ($toolInput.command) {
+    foreach ($match in [regex]::Matches([string]$toolInput.command, '(?m)^\*\*\* ((Add|Update|Delete) File|Move to): (.+?)\r?$')) {
+      $paths += $match.Groups[3].Value
+    }
+  }
+} catch {
+  # Unparsed: decided below from the raw text.
 }
 $paths = @($paths | ForEach-Object { $_ -replace '\\', '/' })
-if ($paths.Count -eq 0) { exit 0 }
-
-$userHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }
-$switchFile = Join-Path $userHome '.silverback/guard'
-if ((Test-Path -LiteralPath $switchFile) -and @(Get-Content -LiteralPath $switchFile) -contains 'files=off') { exit 0 }
 
 # Instruction files every agent reads, agent settings and hooks, the git and
 # CI gates, and the agents' memory stores.
 $protected = '(^|/)(AGENTS(\.override)?\.md|CLAUDE(\.local)?\.md|GEMINI\.md|QWEN\.md|MEMORY\.md|\.gitignore|\.pre-commit-config\.ya?ml|lefthook\.ya?ml|copilot-instructions\.md)$|(^|/)\.(claude|codex|gemini|qwen|cursor|kimi-code|devin|windsurf)/(settings[^/]*\.json|config\.toml|hooks[^/]*|rules/|agents/|policies/)|(^|/)\.(husky|githooks)/|(^|/)\.github/(workflows|hooks)/|(^|/)\.claude/projects/[^/]+/memory/|(^|/)\.(codex|qwen)/(memories|projects/[^/]+/memory)/'
-$hit = $paths | Where-Object { [regex]::IsMatch($_, $protected, 'IgnoreCase') } | Select-Object -First 1
-if (-not $hit) { exit 0 }
-$hit = $hit -replace '"', ''
-
-$message = "silverback: this edits $hit, a file that steers or gates the agent (instructions, agent settings, hooks, CI, .gitignore) or holds its memory. Approve only if you asked for this edit."
+if ($paths.Count -eq 0) {
+  # A payload that names a file the guard cannot read (cut off, or in a shape
+  # it does not parse) goes to the user rather than through unchecked.
+  if ($raw -notmatch '"(file_path|notebook_path|path)"\s*:|\*\*\* (Add|Update|Delete) File:') { exit 0 }
+  $message = 'silverback: the file guard could not read which file this edits. Approve only if you have read it.'
+} else {
+  $hit = $paths | Where-Object { [regex]::IsMatch($_, $protected, 'IgnoreCase') } | Select-Object -First 1
+  if (-not $hit) { exit 0 }
+  $hit = $hit -replace '"', ''
+  $message = "silverback: this edits $hit, a file that steers or gates the agent (instructions, agent settings, hooks, CI, .gitignore) or holds its memory. Approve only if you asked for this edit."
+}
 $decision = 'ask'
 if ($raw -match '"client_type"\s*:\s*"kimi') {
   # Kimi Code documents deny and no ask.

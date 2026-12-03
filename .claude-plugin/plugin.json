@@ -10,5 +10,43 @@
   "repository": "https://github.com/khasky/silverback",
   "license": "MIT",
   "keywords": ["agents-md", "rules", "coding-standards", "verification", "security", "commits", "code-review", "debugging"],
-  "hooks": "./hooks/plugin-hooks.json"
+  "hooks": "./hooks/plugin-hooks.json",
+  "userConfig": {
+    "push": {
+      "type": "boolean",
+      "title": "Ask before a push",
+      "description": "Hand every git push to you to approve. A /silverback:guard push setting overrides this.",
+      "default": true
+    },
+    "delete": {
+      "type": "boolean",
+      "title": "Ask before a recursive delete",
+      "description": "Hand rm -r, Remove-Item -Recurse and the like to you to approve. A /silverback:guard delete setting overrides this.",
+      "default": true
+    },
+    "history": {
+      "type": "boolean",
+      "title": "Ask before a history rewrite",
+      "description": "Hand commit --amend, rebase and branch -D to you to approve. A /silverback:guard history setting overrides this.",
+      "default": true
+    },
+    "files": {
+      "type": "boolean",
+      "title": "Ask before an edit to agent instruction files",
+      "description": "Hand edits to AGENTS.md, CLAUDE.md, agent settings, hooks, CI and .gitignore to you to approve. A /silverback:guard files setting overrides this.",
+      "default": true
+    },
+    "verify": {
+      "type": "string",
+      "title": "Verification check",
+      "description": "on: send back a turn that edited files and ran no check. observe: log it to ~/.silverback/verify.log instead. off: neither. A /silverback:guard verify setting overrides this.",
+      "default": "on"
+    },
+    "rules": {
+      "type": "boolean",
+      "title": "Load the ruleset",
+      "description": "Put AGENTS.md in context at session start. Off keeps only the guards. A /silverback:rules setting overrides this.",
+      "default": true
+    }
+  }
 }

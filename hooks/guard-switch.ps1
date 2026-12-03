@@ -27,12 +27,8 @@ if ($prompt -cmatch $envelope) {
 $userHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }
 $switchFile = Join-Path $userHome '.silverback/guard'
 $switches = 'push', 'delete', 'history', 'files', 'verify'
-# A switch is on unless the file holds name=<state>.
-function Get-Switch([string]$name) {
-  $found = @()
-  if (Test-Path -LiteralPath $switchFile) { $found = @(Get-Content -LiteralPath $switchFile | Where-Object { $_ -like "$name=*" }) }
-  if ($found.Count) { $found[-1].Substring($name.Length + 1) } else { 'on' }
-}
+. "$PSScriptRoot/switch.ps1"
+function Get-Switch([string]$name) { Get-SwitchState $name }
 
 function Get-Label([string]$name) {
   switch ($name) {
@@ -72,7 +68,8 @@ if ($name) {
     $null = New-Item -ItemType Directory -Force -Path (Split-Path $switchFile)
     $lines = @()
     if (Test-Path -LiteralPath $switchFile) { $lines = @(Get-Content -LiteralPath $switchFile | Where-Object { $_ -notlike "$name=*" }) }
-    if ($value -ne 'on') { $lines += "$name=$value" }
+    # Written even when on: the line outranks the plugin option.
+    $lines += "$name=$value"
     [IO.File]::WriteAllText("$switchFile.tmp", (($lines | ForEach-Object { "$_`n" }) -join ''))
     Move-Item -Force -LiteralPath "$switchFile.tmp" -Destination $switchFile
     $title += " $(Get-Label $name) turned $value."

@@ -200,10 +200,10 @@ ask_rules=(
   'this deletes a branch whether or not it was merged. Approve only if you asked for it.'
   'history'
 )
-switch_file="$HOME/.silverback/guard"
+. "$(dirname "${BASH_SOURCE[0]}")/switch.sh"
 for ((i = 0; i < ${#ask_rules[@]}; i += 5)); do
   switch="${ask_rules[i + 4]}"
-  if [ -n "$switch" ] && grep -qxF "$switch=off" "$switch_file" 2>/dev/null; then
+  if [ -n "$switch" ] && [ "$(switch_state "$switch")" = off ]; then
     continue
   fi
   if matches "${ask_rules[i]}" && { [ -z "${ask_rules[i + 1]}" ] || matches "${ask_rules[i + 1]}"; } &&
