@@ -34,7 +34,7 @@ else
 fi
 
 switch_file="$HOME/.silverback/guard"
-switches='push delete history files verify'
+switches='push delete history agents memory git verify'
 . "$(dirname "${BASH_SOURCE[0]}")/switch.sh"
 state() { switch_state "$1"; }
 
@@ -43,7 +43,9 @@ label() {
     push) echo 'push prompt' ;;
     delete) echo 'recursive-delete prompt' ;;
     history) echo 'history-rewrite prompt' ;;
-    files) echo 'protected-file prompt' ;;
+    agents) echo 'agent-file prompt' ;;
+    memory) echo 'memory-file prompt' ;;
+    git) echo 'git-file prompt' ;;
     verify) echo 'verification check' ;;
     rules) echo 'ruleset' ;;
   esac
@@ -71,8 +73,8 @@ if [ "$command" = rules ]; then
   if [ $# -eq 1 ] && [[ $1 =~ ^(on|off)$ ]]; then name=rules value=$1; fi
 else
   title='silverback guard:'
-  usage='usage: /silverback:guard [push|delete|history|files] [on|off], /silverback:guard verify [on|observe|off].'
-  if [ $# -eq 2 ] && { { [[ $1 =~ ^(push|delete|history|files)$ ]] && [[ $2 =~ ^(on|off)$ ]]; } ||
+  usage='usage: /silverback:guard [push|delete|history|agents|memory|git] [on|off], /silverback:guard verify [on|observe|off].'
+  if [ $# -eq 2 ] && { { [[ $1 =~ ^(push|delete|history|agents|memory|git)$ ]] && [[ $2 =~ ^(on|off)$ ]]; } ||
     { [ "$1" = verify ] && [[ $2 =~ ^(on|observe|off)$ ]]; }; }; then name=$1 value=$2; fi
 fi
 if [ -n "$name" ]; then

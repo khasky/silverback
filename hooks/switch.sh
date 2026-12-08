@@ -1,5 +1,5 @@
-# Sourced by the hooks: the state of one switch (push, delete, history, files,
-# verify, rules). The last name=<state> line of ~/.silverback/guard, which
+# Sourced by the hooks: the state of one switch (push, delete, history,
+# agents, memory, git, verify, rules). The last name=<state> line of ~/.silverback/guard, which
 # /silverback:guard and /silverback:rules write, wins; without one, the plugin
 # option Claude Code exports as CLAUDE_PLUGIN_OPTION_<NAME> (set in /plugin or
 # /config); without that, on. A value it does not know reads as on, so a typo

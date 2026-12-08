@@ -30,10 +30,22 @@
       "description": "Hand commit --amend, rebase and branch -D to you to approve. A /silverback:guard history setting overrides this.",
       "default": true
     },
-    "files": {
+    "agents": {
       "type": "boolean",
-      "title": "Ask before an edit to agent instruction files",
-      "description": "Hand edits to AGENTS.md, CLAUDE.md, agent settings, hooks, CI and .gitignore to you to approve. A /silverback:guard files setting overrides this.",
+      "title": "Ask before an edit to agent files",
+      "description": "AGENTS.md, CLAUDE.md and other agents' instructions, rules, settings, hooks and MCP configs. A /silverback:guard agents setting overrides this.",
+      "default": true
+    },
+    "memory": {
+      "type": "boolean",
+      "title": "Ask before an edit to agent memory",
+      "description": "MEMORY.md, memory directories and memory banks. A /silverback:guard memory setting overrides this.",
+      "default": true
+    },
+    "git": {
+      "type": "boolean",
+      "title": "Ask before an edit to git files",
+      "description": ".gitignore, .gitattributes, .gitmodules, git hooks, pre-commit configs and CI workflows. A /silverback:guard git setting overrides this.",
       "default": true
     },
     "verify": {

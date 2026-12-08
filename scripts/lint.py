@@ -737,8 +737,8 @@ def plugin_loads_whole_core() -> list[str]:
 SUBAGENT_SECTIONS = ("## Boundaries", "## Security", "## Verification")
 
 
-def guard_reply(push: str, delete: str, news: str = "", history: str = "on", files: str = "on",
-                verify: str = "on") -> str:
+def guard_reply(push: str, delete: str, news: str = "", history: str = "on", 
+                verify: str = "on", agents: str = "on", memory: str = "on", git: str = "on") -> str:
     # The /silverback:guard answer: what changed, if anything, then each
     # switch with the command that changes it.
     flip = {"on": "off", "off": "on"}
@@ -747,7 +747,9 @@ def guard_reply(push: str, delete: str, news: str = "", history: str = "on", fil
         f"push prompt: {push} (/silverback:guard push {flip[push]})",
         f"recursive-delete prompt: {delete} (/silverback:guard delete {flip[delete]})",
         f"history-rewrite prompt: {history} (/silverback:guard history {flip[history]})",
-        f"protected-file prompt: {files} (/silverback:guard files {flip[files]})",
+        f"agent-file prompt: {agents} (/silverback:guard agents {flip[agents]})",
+        f"memory-file prompt: {memory} (/silverback:guard memory {flip[memory]})",
+        f"git-file prompt: {git} (/silverback:guard git {flip[git]})",
         f"verification check: {verify} (/silverback:guard verify on|observe|off)",
     ])
 
@@ -785,7 +787,7 @@ GUARD_SWITCH_STEPS = [
     ("prompt", "/silverback:guard verify observe",
      guard_reply("off", "off", "verification check turned observe.", verify="observe")),
     ("prompt", "/silverback:guard verify maybe",
-     guard_reply("off", "off", "usage: /silverback:guard [push|delete|history|files] [on|off], "
+     guard_reply("off", "off", "usage: /silverback:guard [push|delete|history|agents|memory|git] [on|off], "
                  "/silverback:guard verify [on|observe|off].", verify="observe")),
     ("prompt", "/silverback:guard verify on",
      guard_reply("off", "off", "verification check turned on.")),
@@ -799,7 +801,7 @@ GUARD_SWITCH_STEPS = [
     ("prompt", "/silverback:guard Delete ON", guard_reply("on", "on", "recursive-delete prompt turned on.")),
     ("command", "rm -r build", True),
     ("prompt", "/silverback:guard push maybe",
-     guard_reply("on", "on", "usage: /silverback:guard [push|delete|history|files] [on|off], "
+     guard_reply("on", "on", "usage: /silverback:guard [push|delete|history|agents|memory|git] [on|off], "
                  "/silverback:guard verify [on|observe|off].")),
     ("command", "git push", True),
     ("prompt", "/silverback:guardian", None),
@@ -973,6 +975,23 @@ GUARD_FILE_CASES = [
     ({"tool_name": "Edit", "tool_input": {"file_path": "/home/u/repo/src/app.py"}}, None),
     ({"tool_name": "Edit", "tool_input": {"file_path": "/home/u/repo/docs/agents.md.bak"}}, None),
     ({"tool_name": "Edit", "tool_input": {"file_path": "/home/u/repo/rules/workflow.md"}}, None),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/r/.cursorrules"}}, "ask"),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/r/.clinerules/style.md"}}, "ask"),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/r/.cursor/rules/a.mdc"}}, "ask"),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/r/.kiro/settings/mcp.json"}}, "ask"),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/r/.github/instructions/a.instructions.md"}}, "ask"),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/r/.mcp.json"}}, "ask"),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/r/.claude/skills/x/SKILL.md"}}, "ask"),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/r/memory-bank/progress.md"}}, "ask"),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/home/u/.codex/memories/a.md"}}, "ask"),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/home/u/.codeium/windsurf/memories/global_rules.md"}}, "ask"),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/r/.gitattributes"}}, "ask"),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/r/.git/config"}}, "ask"),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/r/.husky/pre-commit"}}, "ask"),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/r/.claude/worktrees/w/src/app.py"}}, None),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/r/.github/ISSUE_TEMPLATE/bug.md"}}, None),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/r/src/config.json"}}, None),
+    ({"tool_name": "Edit", "tool_input": {"file_path": "/r/src/memory/alloc.c"}}, None),
     ({"tool_name": "apply_patch", "turn_id": "t", "tool_input": {
         "command": "*** Begin Patch\n*** Update File: D:/repo/AGENTS.md\n+x\n*** End Patch"}}, "deny"),
     ({"tool_name": "apply_patch", "turn_id": "t", "tool_input": {
@@ -987,6 +1006,11 @@ GUARD_FILE_RAW_CASES = [
     ('{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\\n*** Update File: D:/repo/AGENTS.md', "ask"),
     ('{"tool_name":"Edit","tool_input":{}}', None),
 ]
+
+
+# One file of each kind: a kind's switch lets its own file through and no other,
+# and a patch still asks about the file whose switch is on.
+GUARD_FILE_KINDS = {"agents": "/r/AGENTS.md", "memory": "/r/memory-bank/MEMORY.md", "git": "/r/.gitignore"}
 
 
 def plugin_file_guard_asks_about_constraint_files() -> list[str]:
@@ -1011,12 +1035,22 @@ def plugin_file_guard_asks_about_constraint_files() -> list[str]:
                     found.append(f"{runtime[0]} file guard answered {got!r} (exit {run.returncode}) "
                                  f"to raw payload {raw[:50]!r}, expected {expect!r}")
             (pathlib.Path(scratch) / "home" / ".silverback").mkdir(exist_ok=True)
-            (pathlib.Path(scratch) / "home" / ".silverback" / "guard").write_text("files=off\n", encoding="utf-8")
+            (pathlib.Path(scratch) / "home" / ".silverback" / "guard").write_text("agents=off\nmemory=off\ngit=off\n", encoding="utf-8")
             for raw in (json.dumps(GUARD_FILE_CASES[0][0]), GUARD_FILE_RAW_CASES[0][0]):
                 run = run_hook(runtime, root, "guard-files", [], raw, env)
                 if run.stdout.strip():
-                    found.append(f"{runtime[0]} file guard still asks with files=off: {raw[:50]!r}")
-            (pathlib.Path(scratch) / "home" / ".silverback" / "guard").unlink()
+                    found.append(f"{runtime[0]} file guard still asks with every kind off: {raw[:50]!r}")
+            switch_file = pathlib.Path(scratch) / "home" / ".silverback" / "guard"
+            for off in GUARD_FILE_KINDS:
+                switch_file.write_text(f"{off}=off\n", encoding="utf-8")
+                for kind, path in GUARD_FILE_KINDS.items():
+                    other = next(p for k, p in GUARD_FILE_KINDS.items() if k != off)
+                    patch = f"*** Begin Patch\n*** Update File: {GUARD_FILE_KINDS[off]}\n*** Update File: {other}\n"
+                    for tool_input, asks in (({"file_path": path}, kind != off), ({"command": patch}, True)):
+                        run = run_hook(runtime, root, "guard-files", [], json.dumps({"tool_input": tool_input}), env)
+                        if run.returncode or bool(run.stdout.strip()) != asks:
+                            found.append(f"{runtime[0]} file guard with {off}=off answered {tool_input} wrongly")
+            switch_file.unlink()
     return found
 
 
@@ -1026,7 +1060,7 @@ def plugin_options_set_the_switches() -> list[str]:
     # every switch has an option of the same name.
     runtimes, found = hook_runtimes()
     manifest = json.loads(read(".claude-plugin/plugin.json"))
-    switches = {"push", "delete", "history", "files", "verify", "rules"}
+    switches = {"push", "delete", "history", "agents", "memory", "git", "verify", "rules"}
     if set(manifest.get("userConfig", {})) != switches:
         found.append(f"plugin.json userConfig names {sorted(manifest.get('userConfig', {}))}, "
                      f"expected the switches {sorted(switches)}")
@@ -1044,7 +1078,7 @@ def plugin_options_set_the_switches() -> list[str]:
             ("guard", [], push, "PUSH", "FALSE", "push=on\n", True),
             ("guard", [], push, "PUSH", "true", "", True),
             ("guard", [], push, "PUSH", "nonsense", "", True),
-            ("guard-files", [], agents, "FILES", "false", "", False),
+            ("guard-files", [], agents, "AGENTS", "false", "", False),
             ("load-core", ["1"], "", "RULES", "false", "", False),
             ("load-core", ["1"], "", "RULES", "false", "rules=on\n", True),
         ]
