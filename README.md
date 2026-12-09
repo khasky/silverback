@@ -41,14 +41,93 @@ The plugin loads `AGENTS.md` into the agent's instructions; Claude Code, Codex, 
 
 ## Hooks
 
-- `guard`, before every shell command, blocks: printing the environment (from the shell or an interpreter one-liner), a secret variable, a secrets file (`.env`, `.netrc`, a private key; `.env.example` passes) or a CLI's stored token (`gh auth token`); a recursive delete of `/`, `~`, `.` or `.git`; overwriting a disk (`dd of=/dev/`, `mkfs`, `Format-Volume`); discarding uncommitted or stashed work (`git reset --hard`, `git checkout -- .`, `git restore .`, `git clean -f`, `git stash drop`); a force push, a deleted remote branch or `filter-repo`; skipping git hooks (`--no-verify`, `commit -n`, a `core.hooksPath` override, `HUSKY=0`); `DROP`/`TRUNCATE` or `DELETE` without `WHERE`; a downloaded script piped into a shell. Run these yourself when you want them. It asks you first about a `git push`, any other recursive delete, a history rewrite (`commit --amend`, `rebase`, `branch -D`), a commit whose `Co-Authored-By` names an AI agent (a human co-author passes), and a command it cannot read.
-- `guard-files`, before every file edit, asks you first about an edit to one of three kinds of file, each with its own switch: `agents` (`AGENTS.md`, `CLAUDE.md` and the instruction, rule, settings, hook, skill and MCP files of other coding agents), `memory` (`MEMORY.md`, memory directories and memory banks) and `git` (`.gitignore`, `.gitattributes`, `.gitmodules`, `CODEOWNERS`, `.git/`, git hook and pre-commit configs, CI workflows). It also asks about an edit whose target it cannot read.
-- `verify`, after edits and commands and at the end of a turn, sends a turn back once when files were edited after the last command ran: the agent runs the check that exercises the change or says which check did not run and why. `observe` logs those turns to `~/.silverback/verify.log` instead.
-- `compact`, before Claude Code compacts the conversation, asks the summary to keep the task and the user's constraints, the files changed, each check with its command and result, and what is still open, verbatim for commands, paths and errors.
-- `subagent`, when a subagent starts, gives it the core's Boundaries, Security and Verification sections.
-- `guard-switch`, on every prompt, answers two commands itself, without a model turn. `/silverback:guard` turns `push`, `delete`, `history`, `agents`, `memory` and `git` on or off and sets `verify` to on, observe or off; alone, it shows every switch. `/silverback:rules off` turns the ruleset off and keeps the guards, so `load-core`, `subagent` and `compact` print nothing; `on` turns it back. Switches live in `~/.silverback/guard`, which the guard keeps the agent out of. A switched-off call goes through your agent's usual permission settings; the block rules and the co-author prompt stay on. The main session picks up a change at its next start or `/clear`, subagents at once. In Claude Code the switches are also plugin options in `/plugin` or `/config`; a switch set by command outranks its option, and an unrecognised value reads as on.
+Each hook is a `.sh` and `.ps1` pair in `hooks/`. The last column names the switch that turns the hook off or changes what it does; [Switches and commands](#switches-and-commands) lists them all.
 
-Per agent:
+| Hook | Runs | Does | Switch |
+|---|---|---|---|
+| `load-core` | at session start | puts the core `AGENTS.md` in context | `rules` |
+| `guard` | before every shell command | blocks destructive commands, asks about risky ones | `push`, `delete`, `history` |
+| `guard-files` | before every file edit | asks about an edit to agent, memory or git files | `agents`, `memory`, `git` |
+| `verify` | after edits and commands, and at the end of a turn | sends back a turn that edited files and ran no command after | `verify` |
+| `compact` | before Claude Code compacts the conversation | tells the summary what to keep | `rules` |
+| `subagent` | when a subagent starts | gives it the core's Boundaries, Security and Verification sections | `rules` |
+| `guard-switch` | on every prompt | answers `/silverback:guard` and `/silverback:rules` | none |
+
+### guard
+
+Blocks, whatever the switches say (run these yourself when you want them):
+
+- printing the environment (from the shell or an interpreter one-liner), a secret variable, a secrets file (`.env`, `.netrc`, a private key; `.env.example` passes) or a CLI's stored token (`gh auth token`);
+- a recursive delete of `/`, `~`, `.` or `.git`;
+- overwriting a disk (`dd of=/dev/`, `mkfs`, `Format-Volume`);
+- discarding uncommitted or stashed work (`git reset --hard`, `git checkout -- .`, `git restore .`, `git clean -f`, `git stash drop`);
+- a force push, a deleted remote branch or `filter-repo`;
+- skipping git hooks (`--no-verify`, `commit -n`, a `core.hooksPath` override, `HUSKY=0`);
+- `DROP`/`TRUNCATE`, or `DELETE` without `WHERE`;
+- a downloaded script piped into a shell.
+
+Asks you first:
+
+| Command | Switch |
+|---|---|
+| `git push` | `push` |
+| any other recursive delete | `delete` |
+| a history rewrite: `commit --amend`, `rebase`, `branch -D` | `history` |
+| a commit whose `Co-Authored-By` names an AI agent (a human co-author passes) | always on |
+| a command the guard cannot read | always on |
+
+### guard-files
+
+Asks you first about an edit to one of three kinds of file:
+
+| Switch | Files |
+|---|---|
+| `agents` | `AGENTS.md`, `CLAUDE.md` and the instruction, rule, settings, hook, skill and MCP files of other coding agents |
+| `memory` | `MEMORY.md`, memory directories and memory banks |
+| `git` | `.gitignore`, `.gitattributes`, `.gitmodules`, `CODEOWNERS`, `.git/`, git hook and pre-commit configs, CI workflows |
+
+It also asks about an edit whose target it cannot read, unless all three switches are off.
+
+### verify
+
+A file edit marks the turn; any shell command or a new prompt clears the mark. A turn that ends with the mark still set, files edited and nothing run since, is sent back once: the agent runs the check that exercises the change, or says which check did not run and why. A read-only command clears the mark too, so the hook proves that something ran, not that it was a test.
+
+### compact
+
+Asks the summary to keep the task and the user's constraints, the files changed, each check with its command and result, and what is still open, verbatim for commands, paths and errors.
+
+## Switches and commands
+
+| Switch | Values | Off or other value means |
+|---|---|---|
+| `push` | `on`, `off` | `git push` goes through without the guard asking |
+| `delete` | `on`, `off` | a recursive delete goes through without the guard asking |
+| `history` | `on`, `off` | `commit --amend`, `rebase` and `branch -D` go through without the guard asking |
+| `agents` | `on`, `off` | edits to agent files go through without asking |
+| `memory` | `on`, `off` | edits to memory files go through without asking |
+| `git` | `on`, `off` | edits to git files go through without asking |
+| `verify` | `on`, `observe`, `off` | `observe` logs the turn to `~/.silverback/verify.log` instead of sending it back; `off` does neither |
+| `rules` | `on`, `off` | `load-core`, `subagent` and `compact` print nothing; every guard keeps its own switch |
+
+Every switch starts `on`. A call a switch lets through still goes through your agent's usual permission settings; the block list and the co-author prompt stay on.
+
+Two commands set the switches. The `guard-switch` hook answers them itself, without a model turn:
+
+```text
+/silverback:guard                          show every guard switch
+/silverback:guard <switch> on|off          push, delete, history, agents, memory, git
+/silverback:guard verify on|observe|off
+/silverback:rules                          show the rules switch
+/silverback:rules on|off
+```
+
+A bare `/guard` or `/rules` passes untouched, since that name may belong to another plugin.
+
+- Switches live in `~/.silverback/guard`, one `name=value` line each, which the guard keeps the agent out of. An unrecognised value reads as on.
+- Subagents pick up a change at once; the main session at its next start or `/clear`.
+- In Claude Code every switch is also a plugin option in `/plugin` or `/config`. A switch set by command outranks its option.
+
+## Hooks in other agents
 
 - Codex runs the hooks only after you trust them at the next interactive start ("Hooks need review"). It does not act on a request to ask (codex-cli 0.169), so every prompt above blocks the call instead and names the switch that turns it off; `compact` prints nothing there.
 - Kimi Code has no way to ask either, so prompts block and `verify` sends a turn back through exit code 2. It loads the core from the manifest, so `rules=off` does not unload it. `/reload` applies the plugin; the `tree/main` URL selects the branch, since a plain URL selects the latest release, which may predate the manifest.
