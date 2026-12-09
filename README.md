@@ -24,7 +24,7 @@ docs/         # manual import notes, benchmark, sources
 llms.txt      # index of the core and every module for LLMs
 ```
 
-Plugin manifests live in `.claude-plugin/`, `.codex-plugin/`, `.github/plugin/`, `gemini-extension.json`, `qwen-extension.json` and `kimi.plugin.json`.
+Plugin manifests live in `.claude-plugin/`, `.codex-plugin/`, `.github/plugin/`, `.grok-plugin/`, `gemini-extension.json`, `qwen-extension.json` and `kimi.plugin.json`.
 
 ## Install as a plugin
 
@@ -53,8 +53,9 @@ Per agent:
 - Codex runs the hooks only after you trust them at the next interactive start ("Hooks need review"). It does not act on a request to ask (codex-cli 0.169), so every prompt above blocks the call instead and names the switch that turns it off; `compact` prints nothing there.
 - Kimi Code has no way to ask either, so prompts block and `verify` sends a turn back through exit code 2. It loads the core from the manifest, so `rules=off` does not unload it. `/reload` applies the plugin; the `tree/main` URL selects the branch, since a plain URL selects the latest release, which may predate the manifest.
 - GitHub Copilot CLI reads `.github/plugin/plugin.json` and runs `hooks/copilot-hooks.json`; the scripts find the plugin through `PLUGIN_ROOT`, then `CLAUDE_PLUGIN_ROOT`. It drops a prompt hook's output, so the two commands do not work there: write the lines into `~/.silverback/guard` yourself (`push=off`, `verify=observe`, `rules=off`).
+- Grok Build reads `.grok-plugin/plugin.json` ahead of `.claude-plugin/plugin.json` and runs `hooks/grok-hooks.json`. On Windows it puts `${CLAUDE_PLUGIN_ROOT}` into a command with its backslashes stripped and ignores `commandWindows`, so these commands leave the path to bash as `${GROK_PLUGIN_ROOT:-}`, a form Grok does not substitute, and need Git Bash as the hook shell (`GROK_SHELL=bash`).
 - Qwen Code runs the hooks from `qwen-extension.json` through `bash`, so on Windows Git Bash must be on `PATH`. It reads the core itself, so `rules off` stops only the subagent hook.
-- The Copilot, Qwen and Kimi hooks follow each agent's documentation and have not been run in those agents yet. Gemini CLI gets the core only, without hooks.
+- The Copilot, Grok, Qwen and Kimi hooks follow each agent's documentation and have not been run in those agents yet. Gemini CLI gets the core only, without hooks.
 - Antigravity CLI installs from a clone but loads nothing from it, Cursor has no manifest here yet (untested), and Kilo Code plugins are npm modules: these agents take the manual import.
 
 ## Install manually

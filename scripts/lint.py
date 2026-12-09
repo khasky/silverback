@@ -390,12 +390,14 @@ def plugin_manifests_resolve() -> list[str]:
         if not (ROOT / path).exists():
             found.append(f"{HOOKS_FILE} reads {path}, which is not in the repository")
 
-    # Copilot CLI, Qwen Code and Kimi Code wire the same scripts from their own
-    # files; a script named there that moved fails as silently.
+    # Copilot CLI, Grok Build, Qwen Code and Kimi Code wire the same scripts from
+    # their own files; a script named there that moved fails as silently.
     copilot = json.loads((ROOT / ".github" / "plugin" / "plugin.json").read_text(encoding="utf-8"))
-    if copilot.get("name") != "silverback":
-        found.append(f".github/plugin/plugin.json name is {copilot.get('name')!r}")
-    for source in (copilot.get("hooks", ""), "qwen-extension.json", "kimi.plugin.json"):
+    grok = json.loads((ROOT / ".grok-plugin" / "plugin.json").read_text(encoding="utf-8"))
+    for source, manifest in ((".github/plugin/plugin.json", copilot), (".grok-plugin/plugin.json", grok)):
+        if manifest.get("name") != "silverback":
+            found.append(f"{source} name is {manifest.get('name')!r}")
+    for source in (copilot.get("hooks", ""), grok.get("hooks", ""), "qwen-extension.json", "kimi.plugin.json"):
         if not (ROOT / source).is_file():
             found.append(f"hooks file {source!r} is missing")
             continue
