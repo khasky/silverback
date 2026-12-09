@@ -9,5 +9,5 @@
   "repository": "https://github.com/khasky/silverback",
   "license": "MIT",
   "keywords": ["agents-md", "rules", "coding-standards", "verification", "security", "commits"],
-  "hooks": "hooks/copilot-hooks.json"
+  "hooks": "com.github.copilot/hooks/hooks.json"
 }

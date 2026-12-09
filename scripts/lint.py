@@ -363,12 +363,24 @@ def plugin_manifests_resolve() -> list[str]:
     for source, manifest in (("gemini-extension.json", gemini), ("qwen-extension.json", qwen)):
         if manifest.get("contextFileName") != CORE:
             found.append(f"{source} loads {manifest.get('contextFileName')!r}, not {CORE}")
-    # A root plugin.json makes Antigravity, Cursor and Copilot CLI read the repo
-    # as an Agent Plugin in a format nobody here has tested: Copilot CLI would
-    # pick it over .claude-plugin/plugin.json, and Antigravity would load
-    # rules/ with whatever its rules engine makes of the frontmatter.
-    if (ROOT / "plugin.json").exists():
-        found.append("plugin.json exists - Antigravity, Cursor and Copilot CLI would read the repo as an untested Agent Plugin")
+    # The root plugin.json is the Agent Plugins 1.0 manifest awesome-copilot
+    # requires. Its schema is closed, so a field outside it fails their intake;
+    # Copilot CLI then reads its hooks from the fixed Agent Plugins path, and
+    # the version has to follow the release bump of the extension manifests.
+    agent = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))
+    if agent.get("$schema") != "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json":
+        found.append(f"plugin.json $schema is {agent.get('$schema')!r}, not Agent Plugins 1.0.0")
+    extra = set(agent) - {"$schema", "name", "version", "description", "author", "homepage",
+                          "repository", "license", "keywords", "extensions"}
+    if extra:
+        found.append(f"plugin.json has fields outside Agent Plugins 1.0: {sorted(extra)}")
+    if agent.get("name") != "silverback" or not agent.get("description"):
+        found.append("plugin.json needs name silverback and a description")
+    if agent.get("version") != gemini.get("version"):
+        found.append(f"plugin.json version {agent.get('version')!r} differs from gemini-extension.json "
+                     f"{gemini.get('version')!r}")
+    if not (ROOT / "com.github.copilot" / "hooks" / "hooks.json").is_file():
+        found.append("com.github.copilot/hooks/hooks.json is missing - Copilot CLI would load no hooks")
 
     hooks = plugin_hooks()
     if not any("load-core.sh" in hook.get("command", "") for hook in hooks):
