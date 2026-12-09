@@ -18,6 +18,7 @@ AGENTS.md     # the core ruleset, always loaded
 rules/        # on-demand modules; rules/INDEX.md lists each with its trigger
 hooks/        # the plugin hooks, each as .sh and .ps1 (Hooks below)
 commands/     # /silverback:guard and /silverback:rules
+assets/       # the plugin icon
 evals/        # the benchmark and the trap tasks it scores (docs/benchmark.md)
 scripts/      # lint.py, every gate CI runs, and the optional pre-commit hook
 docs/         # manual import notes, benchmark, sources

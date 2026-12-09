@@ -379,6 +379,13 @@ def plugin_manifests_resolve() -> list[str]:
     if agent.get("version") != gemini.get("version"):
         found.append(f"plugin.json version {agent.get('version')!r} differs from gemini-extension.json "
                      f"{gemini.get('version')!r}")
+    # awesome-codex-plugins lists a plugin only with a semver version and an icon.
+    if codex.get("version") != gemini.get("version"):
+        found.append(f".codex-plugin/plugin.json version {codex.get('version')!r} differs from "
+                     f"gemini-extension.json {gemini.get('version')!r}")
+    icon = codex.get("interface", {}).get("composerIcon", "")
+    if not icon or not (ROOT / icon).is_file():
+        found.append(f".codex-plugin/plugin.json composerIcon {icon!r} is not a file in the repository")
     if not (ROOT / "com.github.copilot" / "hooks" / "hooks.json").is_file():
         found.append("com.github.copilot/hooks/hooks.json is missing - Copilot CLI would load no hooks")
 
