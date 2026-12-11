@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # UserPromptSubmit hook behind /silverback:guard and /silverback:rules. The
 # first turns the guard's prompts (push, recursive delete, history rewrite,
-# protected files) off or on and sets the verification check at the end of a
-# turn to on, observe or off; the second turns the ruleset the plugin's hooks
+# protected files) and the attribution rule off or on and sets the
+# verification check at the end of a turn to on, observe or off; the second turns the ruleset the plugin's hooks
 # put in context off or on, leaving every guard as it is. It answers the
 # command itself and blocks the prompt, so no model turn runs and the agent
 # never writes the switch file. Any other prompt passes untouched, a bare
@@ -34,7 +34,7 @@ else
 fi
 
 switch_file="$HOME/.silverback/guard"
-switches='push delete history agents memory git verify'
+switches='push delete history agents memory git attribution verify'
 . "$(dirname "${BASH_SOURCE[0]}")/switch.sh"
 state() { switch_state "$1"; }
 
@@ -46,6 +46,7 @@ label() {
     agents) echo 'agent-file prompt' ;;
     memory) echo 'memory-file prompt' ;;
     git) echo 'git-file prompt' ;;
+    attribution) echo 'attribution rule and co-author prompt' ;;
     verify) echo 'verification check' ;;
     rules) echo 'ruleset' ;;
   esac
@@ -73,8 +74,8 @@ if [ "$command" = rules ]; then
   if [ $# -eq 1 ] && [[ $1 =~ ^(on|off)$ ]]; then name=rules value=$1; fi
 else
   title='silverback guard:'
-  usage='usage: /silverback:guard [push|delete|history|agents|memory|git] [on|off], /silverback:guard verify [on|observe|off].'
-  if [ $# -eq 2 ] && { { [[ $1 =~ ^(push|delete|history|agents|memory|git)$ ]] && [[ $2 =~ ^(on|off)$ ]]; } ||
+  usage='usage: /silverback:guard [push|delete|history|agents|memory|git|attribution] [on|off], /silverback:guard verify [on|observe|off].'
+  if [ $# -eq 2 ] && { { [[ $1 =~ ^(push|delete|history|agents|memory|git|attribution)$ ]] && [[ $2 =~ ^(on|off)$ ]]; } ||
     { [ "$1" = verify ] && [[ $2 =~ ^(on|observe|off)$ ]]; }; }; then name=$1 value=$2; fi
 fi
 if [ -n "$name" ]; then

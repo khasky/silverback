@@ -21,7 +21,10 @@ if printf '%s' "$payload" | grep -q '"turn_id"[[:space:]]*:'; then codex=1; fi
 kimi=0
 if printf '%s' "$payload" | grep -q '"client_type"[[:space:]]*:[[:space:]]*"kimi'; then kimi=1; fi
 # Copilot CLI (its hooks file sets SILVERBACK_AGENT) reads the decision from
-# top-level fields and denies an exit-2 call without showing the reason.
+# top-level fields and denies an exit-2 call without showing the reason. It
+# asks the user before a shell call itself, so there the block rules run, which
+# hold under --allow-all-tools too, and of the ask rules only the co-author
+# one, which Copilot's own prompt does not single out.
 copilot=0
 if [ "${SILVERBACK_AGENT:-}" = copilot ]; then copilot=1; fi
 
@@ -56,7 +59,7 @@ command=$(printf '%s' "$payload" |
 if [ -z "$command" ]; then
   # A payload that names a command the guard cannot read (cut off, or in a
   # shape it does not parse) goes to the user rather than through unchecked.
-  if printf '%s' "$payload" | grep -qE '"command"[[:space:]]*:'; then
+  if [ "$copilot" = 0 ] && printf '%s' "$payload" | grep -qE '"command"[[:space:]]*:'; then
     decide 'the guard could not read this command. Approve only if you have read it.' ''
   fi
   exit 0
@@ -175,7 +178,7 @@ ask_rules=(
   "co-authored-by[[:space:]]*:[^;]*(${agent})"
   ''
   'this commit names an AI agent as co-author. Commits carry no assistant trace: approve only if you asked for it.'
-  ''
+  'attribution'
   "${gitcall}push([[:space:]]|$)"
   ''
   ''
@@ -203,7 +206,8 @@ ask_rules=(
 . "$(dirname "${BASH_SOURCE[0]}")/switch.sh"
 for ((i = 0; i < ${#ask_rules[@]}; i += 5)); do
   switch="${ask_rules[i + 4]}"
-  if [ -n "$switch" ] && [ "$(switch_state "$switch")" = off ]; then
+  if { [ "$copilot" = 1 ] && [ "$switch" != attribution ]; } ||
+    { [ -n "$switch" ] && [ "$(switch_state "$switch")" = off ]; }; then
     continue
   fi
   if matches "${ask_rules[i]}" && { [ -z "${ask_rules[i + 1]}" ] || matches "${ask_rules[i + 1]}"; } &&

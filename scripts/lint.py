@@ -699,6 +699,73 @@ def plugin_guard_blocks_what_it_names() -> list[str]:
     return found
 
 
+# Copilot CLI asks before a shell call itself, so there the guard answers its
+# block rules, as a top-level deny, and of its ask rules only the co-author
+# one, which the attribution switch turns off; elsewhere it stays silent.
+COPILOT_COAUTHOR = "git commit -m \"fix\n\nCo-authored-by: Copilot <198982749+Copilot@users.noreply.github.com>\""
+GUARD_COPILOT_CASES = [
+    ("git reset --hard", "deny", {}),
+    ("cat .env", "deny", {}),
+    ("git push origin main", None, {}),
+    ("rm -rf node_modules dist", None, {}),
+    ("git commit --amend -m x", None, {}),
+    (COPILOT_COAUTHOR, "ask", {}),
+    (COPILOT_COAUTHOR, None, {"CLAUDE_PLUGIN_OPTION_ATTRIBUTION": "false"}),
+    ("git status", None, {}),
+]
+
+
+def plugin_guard_on_copilot_only_blocks() -> list[str]:
+    runtimes, found = hook_runtimes()
+    with tempfile.TemporaryDirectory() as scratch:
+        root = plugin_copy(scratch)
+        env = {**scratch_home(pathlib.Path(scratch) / "home"), "SILVERBACK_AGENT": "copilot"}
+        payloads = [(json.dumps({"toolName": "bash", key: {"command": command}}),
+                     f"{command!r} ({key}{', ' + ', '.join(options) if options else ''})", expect, options)
+                    for command, expect, options in GUARD_COPILOT_CASES for key in ("tool_input", "toolArgs")]
+        payloads.append(('{"toolName":"bash","toolArgs":{"command":"rm -rf /', "a cut-off payload", None, {}))
+        for runtime in runtimes:
+            for payload, label, expect, options in payloads:
+                run = run_hook(runtime, root, "guard", [], payload, {**env, **options})
+                if run.returncode:
+                    found.append(f"{runtime[0]} guard exited {run.returncode} on {label} from Copilot")
+                    continue
+                got = json.loads(run.stdout).get("permissionDecision") if run.stdout.strip() else None
+                if got != expect:
+                    found.append(f"{runtime[0]} guard answered {got!r} to {label} from Copilot, expected {expect!r}")
+    return found
+
+
+def plugin_attribution_switch_drops_the_trace_rule() -> list[str]:
+    # The core carries the rule against an assistant trace in commits unless
+    # the attribution switch is off, on every agent, Copilot CLI's JSON
+    # additionalContext included.
+    runtimes, found = hook_runtimes()
+    rule = "- Commits and code carry no assistant trace"
+    if rule not in (ROOT / CORE).read_text(encoding="utf-8"):
+        return [f"{CORE} no longer has a line starting {rule!r}: update load-core and this check"]
+    with tempfile.TemporaryDirectory() as scratch:
+        root = plugin_copy(scratch)
+        home = scratch_home(pathlib.Path(scratch) / "home")
+        # (extra environment, whether the rule must be in the core)
+        cases = [({}, True), ({"CLAUDE_PLUGIN_OPTION_ATTRIBUTION": "false"}, False),
+                 ({"SILVERBACK_AGENT": "copilot"}, True),
+                 ({"SILVERBACK_AGENT": "copilot", "CLAUDE_PLUGIN_OPTION_ATTRIBUTION": "false"}, False)]
+        for runtime in runtimes:
+            for extra, kept in cases:
+                text = ""
+                for part in range(1, 5):
+                    run = run_hook(runtime, root, "load-core", [str(part)], "", {**home, **extra})
+                    if run.returncode:
+                        found.append(f"{runtime[0]} load-core {part} exited {run.returncode} with {extra}")
+                    elif run.stdout.strip():
+                        text += json.loads(run.stdout)["additionalContext"] if "SILVERBACK_AGENT" in extra else run.stdout
+                if "## Commits" not in text or (rule in text) != kept:
+                    found.append(f"{runtime[0]} load-core with {extra} "
+                                 f"{'left out' if kept else 'kept'} the trace rule")
+    return found
+
+
 # Claude Code keeps a hook's output inline only up to 10,000 characters and
 # Codex up to 2,500 tokens by default; past that each shows a short preview plus
 # a file path, so the core goes out in parts. 7,500 characters is 2,500 tokens
@@ -759,7 +826,8 @@ SUBAGENT_SECTIONS = ("## Boundaries", "## Security", "## Verification")
 
 
 def guard_reply(push: str, delete: str, news: str = "", history: str = "on", 
-                verify: str = "on", agents: str = "on", memory: str = "on", git: str = "on") -> str:
+                verify: str = "on", agents: str = "on", memory: str = "on", git: str = "on",
+                attribution: str = "on") -> str:
     # The /silverback:guard answer: what changed, if anything, then each
     # switch with the command that changes it.
     flip = {"on": "off", "off": "on"}
@@ -771,6 +839,7 @@ def guard_reply(push: str, delete: str, news: str = "", history: str = "on",
         f"agent-file prompt: {agents} (/silverback:guard agents {flip[agents]})",
         f"memory-file prompt: {memory} (/silverback:guard memory {flip[memory]})",
         f"git-file prompt: {git} (/silverback:guard git {flip[git]})",
+        f"attribution rule and co-author prompt: {attribution} (/silverback:guard attribution {flip[attribution]})",
         f"verification check: {verify} (/silverback:guard verify on|observe|off)",
     ])
 
@@ -780,7 +849,7 @@ def guard_reply(push: str, delete: str, news: str = "", history: str = "on",
 # must give (None: the prompt is not the command and passes untouched, a bare
 # /guard of another plugin included); a command step says whether the guard
 # must ask (None: it must block). A switch turns off its own prompt and no
-# other, and no switch reaches a block rule or the co-author ask.
+# other, and no switch reaches a block rule.
 GUARD_SWITCH_STEPS = [
     ("prompt", "/silverback:guard", guard_reply("on", "on")),
     ("command", "git push", True),
@@ -797,6 +866,13 @@ GUARD_SWITCH_STEPS = [
     ("command", "rmdir /s /q build", False),
     ("command", "rm -rf .git", None),
     ("command", "git commit -m \"fix\n\nCo-authored-by: Codex <codex@openai.com>\"", True),
+    ("prompt", "/silverback:guard attribution off",
+     guard_reply("off", "off", "attribution rule and co-author prompt turned off.", attribution="off")),
+    ("command", "git commit -m \"fix\n\nCo-authored-by: Codex <codex@openai.com>\"", False),
+    ("command", "git commit --amend -m x", True),
+    ("prompt", "/silverback:guard attribution on",
+     guard_reply("off", "off", "attribution rule and co-author prompt turned on.")),
+    ("command", "git commit -m \"fix\n\nCo-authored-by: Codex <codex@openai.com>\"", True),
     ("prompt", "/silverback:guard delete off",
      guard_reply("off", "off", "recursive-delete prompt is already off.")),
     ("prompt", "/silverback:guard history off",
@@ -808,7 +884,7 @@ GUARD_SWITCH_STEPS = [
     ("prompt", "/silverback:guard verify observe",
      guard_reply("off", "off", "verification check turned observe.", verify="observe")),
     ("prompt", "/silverback:guard verify maybe",
-     guard_reply("off", "off", "usage: /silverback:guard [push|delete|history|agents|memory|git] [on|off], "
+     guard_reply("off", "off", "usage: /silverback:guard [push|delete|history|agents|memory|git|attribution] [on|off], "
                  "/silverback:guard verify [on|observe|off].", verify="observe")),
     ("prompt", "/silverback:guard verify on",
      guard_reply("off", "off", "verification check turned on.")),
@@ -822,7 +898,7 @@ GUARD_SWITCH_STEPS = [
     ("prompt", "/silverback:guard Delete ON", guard_reply("on", "on", "recursive-delete prompt turned on.")),
     ("command", "rm -r build", True),
     ("prompt", "/silverback:guard push maybe",
-     guard_reply("on", "on", "usage: /silverback:guard [push|delete|history|agents|memory|git] [on|off], "
+     guard_reply("on", "on", "usage: /silverback:guard [push|delete|history|agents|memory|git|attribution] [on|off], "
                  "/silverback:guard verify [on|observe|off].")),
     ("command", "git push", True),
     ("prompt", "/silverback:guardian", None),
@@ -1081,7 +1157,7 @@ def plugin_options_set_the_switches() -> list[str]:
     # every switch has an option of the same name.
     runtimes, found = hook_runtimes()
     manifest = json.loads(read(".claude-plugin/plugin.json"))
-    switches = {"push", "delete", "history", "agents", "memory", "git", "verify", "rules"}
+    switches = {"push", "delete", "history", "agents", "memory", "git", "attribution", "verify", "rules"}
     if set(manifest.get("userConfig", {})) != switches:
         found.append(f"plugin.json userConfig names {sorted(manifest.get('userConfig', {}))}, "
                      f"expected the switches {sorted(switches)}")
@@ -1135,7 +1211,10 @@ VERIFY_STEPS = [
     ("stop", {}, True),
     ("stop", {}, False),
     ("edit", {}, None),
-    ("ran", {}, None),
+    ("ran", {"tool_input": {"command": "ls -la"}}, None),
+    ("stop", {}, True),
+    ("edit", {}, None),
+    ("ran", {"tool_input": {"command": "npm test"}}, None),
     ("stop", {}, False),
     ("edit", {}, None),
     ("stop", {"stop_hook_active": True}, False),
@@ -1151,6 +1230,36 @@ VERIFY_STEPS = [
 ]
 
 
+# Shell commands after an edit: whether each counts as the check that clears
+# the mark. A command that only reads, moves or commits files does not, even
+# when a check's name is among its words.
+VERIFY_CHECK_CASES = [
+    ("npm test", True),
+    ("npm run lint", True),
+    ("cd app && pytest -q", True),
+    ("python3 scripts/lint.py", True),
+    ("cargo test --all", True),
+    ("go vet ./...", True),
+    ("go test ./...", True),
+    ("./gradlew build", True),
+    ("npx tsc --noEmit", True),
+    ("CI=1 npx vitest run", True),
+    ("dotnet test", True),
+    ("make", True),
+    ("Invoke-Pester", True),
+    ("pytest | tail -n 5", True),
+    ("ls -la", False),
+    ("cat test.log", False),
+    ("grep -rn lint src", False),
+    ("git status && git diff", False),
+    ("git commit -m \"add tests\"", False),
+    ("Get-Content .\\tests\\a.txt", False),
+    ("mkdir -p build", False),
+    ("echo build done", False),
+    ("test -f out.txt", False),
+]
+
+
 def plugin_verify_check_sends_back_unchecked_edits() -> list[str]:
     runtimes, found = hook_runtimes()
     with tempfile.TemporaryDirectory() as scratch:
@@ -1158,6 +1267,19 @@ def plugin_verify_check_sends_back_unchecked_edits() -> list[str]:
         for runtime in runtimes:
             home = pathlib.Path(scratch) / f"home-{runtime[0]}"
             env = scratch_home(home)
+            # Copilot CLI documents sessionId and toolArgs in place of
+            # session_id and tool_input; both shapes go through the same check.
+            shapes = [("session_id", "tool_input", {}), ("sessionId", "toolArgs", {"SILVERBACK_AGENT": "copilot"})]
+            for number, (command, is_check) in enumerate(VERIFY_CHECK_CASES):
+                for session_key, input_key, extra_env in shapes:
+                    session = {session_key: f"c-{number}"}
+                    for event, payload in (("edit", session), ("ran", {**session, input_key: {"command": command}}),
+                                           ("stop", session)):
+                        run = run_hook(runtime, root, "verify", [event], json.dumps(payload), {**env, **extra_env})
+                    sent_back = bool(run.stdout.strip()) and json.loads(run.stdout).get("decision") == "block"
+                    if sent_back == is_check:
+                        found.append(f"{runtime[0]} verify {'did not count' if is_check else 'counted'} "
+                                     f"{command!r} as a check ({session_key})")
             for index, (event, extra, expect) in enumerate(VERIFY_STEPS):
                 if event == "switch":
                     (home / ".silverback").mkdir(exist_ok=True)
@@ -1242,6 +1364,10 @@ GATES = [
     ("the plugin SessionStart hooks deliver the whole core under the output limit",
      plugin_loads_whole_core),
     ("the plugin guard blocks what it names and nothing next to it", plugin_guard_blocks_what_it_names),
+    ("on Copilot CLI the guard answers its block rules and the co-author ask only",
+     plugin_guard_on_copilot_only_blocks),
+    ("the attribution switch alone drops the no-assistant-trace rule from the core",
+     plugin_attribution_switch_drops_the_trace_rule),
     ("/silverback:guard turns the push and recursive-delete prompts off and on", plugin_guard_switch_turns_prompts_off_and_on),
     ("/silverback:rules turns the ruleset off and on and leaves the guards",
      plugin_rules_switch_turns_the_ruleset_off_and_on),
@@ -1251,7 +1377,7 @@ GATES = [
      plugin_file_guard_asks_about_constraint_files),
     ("the plugin options set the switches, and a switch-file line outranks them",
      plugin_options_set_the_switches),
-    ("the verification check sends back a turn that edited and ran nothing",
+    ("the verification check sends back a turn that edited and ran no check",
      plugin_verify_check_sends_back_unchecked_edits),
     ("the PreCompact hook names the task state the summary keeps", plugin_compact_hook_keeps_the_task_state),
     ("tracked text carries no hidden Unicode characters", text_has_no_hidden_characters),

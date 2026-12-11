@@ -1,6 +1,6 @@
 ---
 description: Turn the guard's prompts before git push or a recursive delete off or on
-argument-hint: "[push|delete|history|agents|memory|git] [on|off]"
+argument-hint: "[push|delete|history|agents|memory|git|attribution] [on|off]"
 disable-model-invocation: true
 ---
 

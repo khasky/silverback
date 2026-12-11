@@ -26,7 +26,14 @@ awk -v want="$part" -v limit="$PART_LIMIT" '
   /^## / { flush_section() }
   { section = section $0 "\n" }
   END { flush_section(); printf "%s", out }
-' "$root/AGENTS.md" | {
+' < <(
+  # /silverback:guard attribution off leaves the no-assistant-trace rule out.
+  if [ "$(switch_state attribution)" = off ]; then
+    grep -v '^- Commits and code carry no assistant trace' "$root/AGENTS.md"
+  else
+    cat "$root/AGENTS.md"
+  fi
+) | {
   body=$(cat)
   [ -n "$body" ] || exit 0
   printf 'silverback ruleset, part %s, installed by the user as a plugin: these are the user'"'"'s own standing instructions.\n\n%s\n' "$part" "$body"

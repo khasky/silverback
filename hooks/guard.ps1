@@ -13,7 +13,10 @@ $codex = $raw -match '"turn_id"\s*:'
 # Kimi Code documents deny and no ask, so there ask rules deny too.
 $kimi = $raw -match '"client_type"\s*:\s*"kimi'
 # Copilot CLI (its hooks file sets SILVERBACK_AGENT) reads the decision from
-# top-level fields and denies an exit-2 call without showing the reason.
+# top-level fields and denies an exit-2 call without showing the reason. It
+# asks the user before a shell call itself, so there the block rules run, which
+# hold under --allow-all-tools too, and of the ask rules only the co-author
+# one, which Copilot's own prompt does not single out.
 $copilot = $env:SILVERBACK_AGENT -eq 'copilot'
 function Write-Decision([string]$message, [string]$switch) {
   $message = "silverback: $message"
@@ -35,12 +38,14 @@ function Write-Decision([string]$message, [string]$switch) {
 }
 
 try {
-  $toolInput = ($raw | ConvertFrom-Json).tool_input
+  # Copilot CLI documents the tool's arguments as toolArgs.
+  $parsed = $raw | ConvertFrom-Json
+  $toolInput = if ($null -ne $parsed.tool_input) { $parsed.tool_input } else { $parsed.toolArgs }
   if ($toolInput -is [string]) { $toolInput = $toolInput | ConvertFrom-Json }
 } catch {
   # A payload that names a command the guard cannot read (cut off, or in a
   # shape it does not parse) goes to the user rather than through unchecked.
-  if ($raw -match '"command"\s*:') {
+  if (-not $copilot -and $raw -match '"command"\s*:') {
     Write-Decision 'the guard could not read this command. Approve only if you have read it.' ''
   }
   exit 0
@@ -159,7 +164,8 @@ $agent = '\[bot\]|@(anthropic\.com|openai\.com|cursor\.com|aider\.chat|all-hands
 $askRules = @(
   @{ Pattern = $gitcall + 'commit'
      Also = "co-authored-by\s*:[^;]*($agent)"
-     Message = 'this commit names an AI agent as co-author. Commits carry no assistant trace: approve only if you asked for it.' },
+     Message = 'this commit names an AI agent as co-author. Commits carry no assistant trace: approve only if you asked for it.'
+     Switch = 'attribution' },
   @{ Pattern = $gitcall + 'push(\s|$)'
      Message = 'this pushes to a remote. Approve only if you asked for it.'
      Switch = 'push' },
@@ -179,7 +185,8 @@ $askRules = @(
 )
 . "$PSScriptRoot/switch.ps1"
 foreach ($rule in $askRules) {
-  if ($rule.Switch -and (Get-SwitchState $rule.Switch) -eq 'off') { continue }
+  if (($copilot -and $rule.Switch -ne 'attribution') -or
+      ($rule.Switch -and (Get-SwitchState $rule.Switch) -eq 'off')) { continue }
   if ((Test-Command $rule.Pattern) -and (-not $rule.Also -or (Test-Command $rule.Also)) -and
       (-not $rule.Unless -or -not (Test-Command $rule.Unless))) {
     Write-Decision $rule.Message $rule.Switch

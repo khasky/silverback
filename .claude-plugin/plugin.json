@@ -48,6 +48,12 @@
       "description": ".gitignore, .gitattributes, .gitmodules, git hooks, pre-commit configs and CI workflows. A /silverback:guard git setting overrides this.",
       "default": true
     },
+    "attribution": {
+      "type": "boolean",
+      "title": "Forbid an assistant trace in commits",
+      "description": "Keep the core's rule against an AI co-author, model name or 'Generated with' line in commits, and ask before a commit naming an AI agent as co-author. Off drops both. A /silverback:guard attribution setting overrides this.",
+      "default": true
+    },
     "verify": {
       "type": "string",
       "title": "Verification check",

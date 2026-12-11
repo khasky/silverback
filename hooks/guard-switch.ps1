@@ -26,7 +26,7 @@ if ($prompt -cmatch $envelope) {
 
 $userHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }
 $switchFile = Join-Path $userHome '.silverback/guard'
-$switches = 'push', 'delete', 'history', 'agents', 'memory', 'git', 'verify'
+$switches = 'push', 'delete', 'history', 'agents', 'memory', 'git', 'attribution', 'verify'
 . "$PSScriptRoot/switch.ps1"
 function Get-Switch([string]$name) { Get-SwitchState $name }
 
@@ -38,6 +38,7 @@ function Get-Label([string]$name) {
     'agents' { 'agent-file prompt' }
     'memory' { 'memory-file prompt' }
     'git' { 'git-file prompt' }
+    'attribution' { 'attribution rule and co-author prompt' }
     'verify' { 'verification check' }
     'rules' { 'ruleset' }
   }
@@ -59,8 +60,8 @@ if ($command -eq 'rules') {
   if ($words.Count -eq 1 -and $words[0] -match '^(on|off)$') { $name = 'rules'; $value = $words[0] }
 } else {
   $title = 'silverback guard:'
-  $usage = 'usage: /silverback:guard [push|delete|history|agents|memory|git] [on|off], /silverback:guard verify [on|observe|off].'
-  if ($words.Count -eq 2 -and (($words[0] -match '^(push|delete|history|agents|memory|git)$' -and $words[1] -match '^(on|off)$') -or
+  $usage = 'usage: /silverback:guard [push|delete|history|agents|memory|git|attribution] [on|off], /silverback:guard verify [on|observe|off].'
+  if ($words.Count -eq 2 -and (($words[0] -match '^(push|delete|history|agents|memory|git|attribution)$' -and $words[1] -match '^(on|off)$') -or
       ($words[0] -eq 'verify' -and $words[1] -match '^(on|observe|off)$'))) { $name = $words[0]; $value = $words[1] }
 }
 if ($name) {

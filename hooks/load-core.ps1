@@ -12,6 +12,8 @@ $PartLimit = 7000
 $root = Split-Path -Parent $PSScriptRoot
 $lines = [System.IO.File]::ReadAllText((Join-Path $root 'AGENTS.md')) -replace "`r`n", "`n" -split "`n"
 if ($lines[-1] -eq '') { $lines = $lines[0..($lines.Length - 2)] }
+# /silverback:guard attribution off leaves the no-assistant-trace rule out.
+if ((Get-SwitchState 'attribution') -eq 'off') { $lines = @($lines | Where-Object { -not $_.StartsWith('- Commits and code carry no assistant trace') }) }
 
 # A section runs from one "## " heading to the next; parts are filled with
 # whole sections in order, so reading them in order rebuilds the file.
