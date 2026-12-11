@@ -1,22 +1,37 @@
-# Sourced by the hooks: the state of one switch (push, delete, history,
-# agents, memory, git, attribution, verify, rules). The last name=<state> line
-# of ~/.silverback/guard, which /silverback:guard and /silverback:rules write,
-# wins; without one, the plugin
+# Sourced by the hooks: switch_state NAME sets switch_value to the state of one
+# switch (push, delete, history, agents, memory, git, attribution, verify,
+# rules). The last NAME=<state> line of ~/.silverback/guard, which
+# /silverback:guard and /silverback:rules write, wins; without one, the plugin
 # option Claude Code exports as CLAUDE_PLUGIN_OPTION_<NAME> (set in /plugin or
 # /config); without that, on. A value it does not know reads as on, so a typo
 # never turns a guard off.
+# It runs no child process and no subshell: on Windows each one costs a process
+# start, which under load is what pushed the hooks past their timeout. Bash 3.2
+# (macOS /bin/bash) has no ${x^^}, so the option name is upper-cased by hand.
 switch_state() {
-  local line value var
-  line=$(grep -E "^$1=" "$HOME/.silverback/guard" 2>/dev/null | tail -n 1) || true
-  if [ -n "$line" ]; then
-    value=${line#*=}
+  local found='' line value var='' rest i c
+  local lower=abcdefghijklmnopqrstuvwxyz upper=ABCDEFGHIJKLMNOPQRSTUVWXYZ
+  if [ -f "$HOME/.silverback/guard" ]; then
+    # A file saved on Windows ends its lines in CRLF.
+    while IFS= read -r line || [ -n "$line" ]; do
+      line=${line%$'\r'}
+      case $line in "$1="*) found=$line ;; esac
+    done < "$HOME/.silverback/guard"
+  fi
+  if [ -n "$found" ]; then
+    value=${found#*=}
   else
-    var="CLAUDE_PLUGIN_OPTION_$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
+    for ((i = 0; i < ${#1}; i++)); do
+      c=${1:i:1}
+      rest=${lower%%"$c"*}
+      if [ ${#rest} -lt 26 ]; then var+=${upper:${#rest}:1}; else var+=$c; fi
+    done
+    var="CLAUDE_PLUGIN_OPTION_$var"
     value=${!var:-on}
   fi
-  case $(printf '%s' "$value" | tr '[:upper:]' '[:lower:]') in
-    off | false | 0) echo off ;;
-    observe) echo observe ;;
-    *) echo on ;;
+  case $value in
+    [Oo][Ff][Ff] | [Ff][Aa][Ll][Ss][Ee] | 0) switch_value=off ;;
+    [Oo][Bb][Ss][Ee][Rr][Vv][Ee]) switch_value=observe ;;
+    *) switch_value=on ;;
   esac
 }

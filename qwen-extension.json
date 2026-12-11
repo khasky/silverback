@@ -5,8 +5,7 @@
   "hooks": {
     "UserPromptSubmit": [
       { "hooks": [
-        { "type": "command", "command": "bash \"${extensionPath}/hooks/guard-switch.sh\"" },
-        { "type": "command", "command": "bash \"${extensionPath}/hooks/verify.sh\" prompt" }
+        { "type": "command", "command": "bash \"${extensionPath}/hooks/guard-switch.sh\"" }
       ] }
     ],
     "SubagentStart": [

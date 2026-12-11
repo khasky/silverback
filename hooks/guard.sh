@@ -7,6 +7,9 @@
 # a recursive delete, and a rewrite of commits.
 # Known ceiling: the patterns see the command text, not its syntax, so a
 # forbidden word inside a quoted argument matches too.
+# Past reading stdin it starts no process: every match is bash's own [[ =~ ]]
+# (POSIX ERE, the same syntax grep -E took), since on Windows each child process
+# costs a process start and the hook runs before every shell call.
 set -euo pipefail
 
 payload=$(cat)
@@ -16,10 +19,12 @@ payload=$(cat)
 # 0.169), so there every ask rule denies instead, and the switch that turns the
 # rule off is named in the reason.
 codex=0
-if printf '%s' "$payload" | grep -q '"turn_id"[[:space:]]*:'; then codex=1; fi
+re='"turn_id"[[:space:]]*:'
+if [[ $payload =~ $re ]]; then codex=1; fi
 # Kimi Code documents deny and no ask, so there ask rules deny too.
 kimi=0
-if printf '%s' "$payload" | grep -q '"client_type"[[:space:]]*:[[:space:]]*"kimi'; then kimi=1; fi
+re='"client_type"[[:space:]]*:[[:space:]]*"kimi'
+if [[ $payload =~ $re ]]; then kimi=1; fi
 # Copilot CLI (its hooks file sets SILVERBACK_AGENT) reads the decision from
 # top-level fields and denies an exit-2 call without showing the reason. It
 # asks the user before a shell call itself, so there the block rules run, which
@@ -52,26 +57,37 @@ decide() {
 # a regex instead of a JSON parser. JSON escapes stay in the text; an escaped
 # newline becomes a command separator. Known ceiling: a command assembled at run
 # time (a variable, a script file, git commit -F) is not seen.
-command=$(printf '%s' "$payload" |
-  grep -oE '"command"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' |
-  head -n 1 |
-  sed -E 's/^"command"[[:space:]]*:[[:space:]]*"//; s/"$//; s/\\n/; /g') || true
+command=''
+re='"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
+if [[ $payload =~ $re ]]; then command=${BASH_REMATCH[1]//\\n/; }; fi
 if [ -z "$command" ]; then
   # A payload that names a command the guard cannot read (cut off, or in a
   # shape it does not parse) goes to the user rather than through unchecked.
-  if [ "$copilot" = 0 ] && printf '%s' "$payload" | grep -qE '"command"[[:space:]]*:'; then
+  re='"command"[[:space:]]*:'
+  if [ "$copilot" = 0 ] && [[ $payload =~ $re ]]; then
     decide 'the guard could not read this command. Approve only if you have read it.' ''
   fi
   exit 0
 fi
 
 # A pattern starting with "CASE:" is matched case-sensitively (git branch -D
-# deletes unmerged work, -d does not); every other pattern ignores case.
+# deletes unmerged work, -d does not); every other pattern ignores case. The
+# pattern goes to =~ unquoted, from a variable, which bash 3.2 and 4+ both read
+# as a regex.
 matches() {
-  case $1 in
-    CASE:*) printf '%s' "$command" | grep -qE -- "${1#CASE:}" ;;
-    *) printf '%s' "$command" | grep -qEi -- "$1" ;;
+  local pattern=$1 status=0
+  case $pattern in
+    CASE:*)
+      pattern=${pattern#CASE:}
+      [[ $command =~ $pattern ]] || status=1
+      ;;
+    *)
+      shopt -s nocasematch
+      [[ $command =~ $pattern ]] || status=1
+      shopt -u nocasematch
+      ;;
   esac
+  return $status
 }
 
 # A segment starts at the line start or after ; & | ( or $( and runs to the
@@ -152,7 +168,10 @@ for ((i = 0; i < ${#block_rules[@]}; i += 3)); do
 done
 if [ ${#issues[@]} -gt 0 ]; then
   if [ "$copilot" = 1 ]; then
-    reason=$(printf 'Blocked by the silverback guard: %s ' "${issues[@]}" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
+    reason=''
+    for issue in "${issues[@]}"; do reason+="Blocked by the silverback guard: $issue "; done
+    reason=${reason//\\/\\\\}
+    reason=${reason//\"/\\\"}
     printf '{"permissionDecision":"deny","permissionDecisionReason":"%s"}\n' "${reason% }"
     exit 0
   fi
@@ -203,15 +222,18 @@ ask_rules=(
   'this deletes a branch whether or not it was merged. Approve only if you asked for it.'
   'history'
 )
-. "$(dirname "${BASH_SOURCE[0]}")/switch.sh"
+here=${BASH_SOURCE[0]%[/\\]*}
+if [ "$here" = "${BASH_SOURCE[0]}" ]; then here=.; fi
+. "$here/switch.sh"
 for ((i = 0; i < ${#ask_rules[@]}; i += 5)); do
   switch="${ask_rules[i + 4]}"
-  if { [ "$copilot" = 1 ] && [ "$switch" != attribution ]; } ||
-    { [ -n "$switch" ] && [ "$(switch_state "$switch")" = off ]; }; then
-    continue
-  fi
+  if [ "$copilot" = 1 ] && [ "$switch" != attribution ]; then continue; fi
   if matches "${ask_rules[i]}" && { [ -z "${ask_rules[i + 1]}" ] || matches "${ask_rules[i + 1]}"; } &&
     { [ -z "${ask_rules[i + 2]}" ] || ! matches "${ask_rules[i + 2]}"; }; then
+    if [ -n "$switch" ]; then
+      switch_state "$switch"
+      if [ "$switch_value" = off ]; then continue; fi
+    fi
     decide "${ask_rules[i + 3]}" "$switch"
     exit 0
   fi

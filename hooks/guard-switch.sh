@@ -2,18 +2,34 @@
 # UserPromptSubmit hook behind /silverback:guard and /silverback:rules. The
 # first turns the guard's prompts (push, recursive delete, history rewrite,
 # protected files) and the attribution rule off or on and sets the
-# verification check at the end of a turn to on, observe or off; the second turns the ruleset the plugin's hooks
-# put in context off or on, leaving every guard as it is. It answers the
-# command itself and blocks the prompt, so no model turn runs and the agent
-# never writes the switch file. Any other prompt passes untouched, a bare
-# /guard or /rules included: that name may belong to another plugin.
+# verification check at the end of a turn to on, observe or off; the second
+# turns the ruleset the plugin's hooks put in context off or on, leaving every
+# guard as it is. It answers the command itself and blocks the prompt, so no
+# model turn runs and the agent never writes the switch file. Any other prompt
+# passes untouched, a bare /guard or /rules included: that name may belong to
+# another plugin.
+# It also does the prompt step of the verification check (verify.sh prompt),
+# so an agent that wires both runs one bash per prompt instead of two. A prompt
+# that is not the command starts no process past reading stdin, unless a mark
+# is there to remove.
 set -euo pipefail
 
 payload=$(cat)
-prompt=$(printf '%s' "$payload" |
-  grep -oE '"prompt"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' |
-  head -n 1 |
-  sed -E 's/^"prompt"[[:space:]]*:[[:space:]]*"//; s/"$//; s/\\[nrt]/ /g') || true
+
+# A new request starts the verification check clean (see verify.sh).
+re='"(session_id|sessionId)"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]+)"'
+if [[ $payload =~ $re ]] && [ -e "$HOME/.silverback/state/${BASH_REMATCH[2]}.edited" ]; then
+  rm -f "$HOME/.silverback/state/${BASH_REMATCH[2]}.edited"
+fi
+
+prompt=''
+re='"prompt"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
+if [[ $payload =~ $re ]]; then
+  prompt=${BASH_REMATCH[1]}
+  prompt=${prompt//\\n/ }
+  prompt=${prompt//\\r/ }
+  prompt=${prompt//\\t/ }
+fi
 
 # Typed as text the command arrives as is; an interactive session can wrap it
 # as <command-name>/silverback:guard</command-name><command-args>push off</command-args>.
@@ -35,8 +51,13 @@ fi
 
 switch_file="$HOME/.silverback/guard"
 switches='push delete history agents memory git attribution verify'
-. "$(dirname "${BASH_SOURCE[0]}")/switch.sh"
-state() { switch_state "$1"; }
+here=${BASH_SOURCE[0]%[/\\]*}
+if [ "$here" = "${BASH_SOURCE[0]}" ]; then here=.; fi
+. "$here/switch.sh"
+state() {
+  switch_state "$1"
+  echo "$switch_value"
+}
 
 label() {
   case $1 in

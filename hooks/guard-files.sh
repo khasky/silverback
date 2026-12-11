@@ -6,21 +6,36 @@
 # one.
 # Known ceiling: a file written through the shell (echo > AGENTS.md) is not seen.
 set -euo pipefail
+# Past reading stdin it starts no process: every match is bash's own [[ =~ ]],
+# since on Windows each child process costs a process start and the hook runs
+# before every edit.
 
 payload=$(cat)
 
 # Codex sends a turn_id and cannot ask (see guard.sh), so there the edit is
 # denied and the reason names the switch that turns this check off.
 codex=0
-if printf '%s' "$payload" | grep -q '"turn_id"[[:space:]]*:'; then codex=1; fi
+re='"turn_id"[[:space:]]*:'
+if [[ $payload =~ $re ]]; then codex=1; fi
 
-# The edited paths: file_path, notebook_path or (Copilot CLI) path of an edit tool, or every
-# "*** Add/Update/Delete File:" and "*** Move to:" line of an apply_patch.
-# JSON-escaped backslashes become forward slashes.
-paths=$(printf '%s' "$payload" |
-  grep -oE '"(file_path|notebook_path|path)"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"|\*\*\* (Add|Update|Delete) File: ([^"\\]|\\[^n])*|\*\*\* Move to: ([^"\\]|\\[^n])*' |
-  sed -E 's/^"(file_path|notebook_path|path)"[[:space:]]*:[[:space:]]*"//; s/"$//; s/^\*\*\* ((Add|Update|Delete) File|Move to): //; s/\\\\/\//g; s/\\\//\//g') || true
-. "$(dirname "${BASH_SOURCE[0]}")/switch.sh"
+# The edited paths, one per line: file_path, notebook_path or (Copilot CLI)
+# path of an edit tool, or every "*** Add/Update/Delete File:" and
+# "*** Move to:" line of an apply_patch, each taken in turn from the rest of the
+# payload. JSON-escaped backslashes become forward slashes.
+paths=''
+rest=$payload
+path_re='("(file_path|notebook_path|path)"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"|\*\*\* ((Add|Update|Delete) File|Move to): (([^"\\]|\\[^n])*))(.*)$'
+while [[ $rest =~ $path_re ]]; do
+  if [ -n "${BASH_REMATCH[3]}" ] || [ -n "${BASH_REMATCH[2]}" ]; then path=${BASH_REMATCH[3]}; else path=${BASH_REMATCH[7]}; fi
+  rest=${BASH_REMATCH[9]}
+  path=${path//\\\\//}
+  path=${path//\\\///}
+  paths+="$path"$'\n'
+done
+paths=${paths%$'\n'}
+here=${BASH_SOURCE[0]%[/\\]*}
+if [ "$here" = "${BASH_SOURCE[0]}" ]; then here=.; fi
+. "$here/switch.sh"
 
 # Three kinds of protected file, each with its own switch.
 # A path belongs to the first kind that matches: memory, git, agents.
@@ -31,10 +46,15 @@ agents_files='(^|/)((AGENTS(\.override|\.local)?|AGENT|CLAUDE(\.local)?|GEMINI|Q
 if [ -z "$paths" ]; then
   # A payload that names a file the guard cannot read (cut off, or in a shape
   # it does not parse) goes to the user rather than through unchecked.
-  printf '%s' "$payload" |
-    grep -qE '"(file_path|notebook_path|path)"[[:space:]]*:|\*\*\* (Add|Update|Delete) File:' || exit 0
+  re='"(file_path|notebook_path|path)"[[:space:]]*:|\*\*\* (Add|Update|Delete) File:'
+  [[ $payload =~ $re ]] || exit 0
   # The kind is unknown, so only all three switches off let it through.
-  if [ "$(switch_state memory)$(switch_state git)$(switch_state agents)" = offoffoff ]; then exit 0; fi
+  states=''
+  for kind in memory git agents; do
+    switch_state "$kind"
+    states+=$switch_value
+  done
+  if [ "$states" = offoffoff ]; then exit 0; fi
   message="silverback: the file guard could not read which file this edits. Approve only if you have read it."
   kind=''
 else
@@ -44,7 +64,8 @@ else
     for kind in memory git agents; do
       pattern="${kind}_files"
       [[ $path =~ ${!pattern} ]] || continue
-      if [ "$(switch_state "$kind")" != off ]; then hit=$path; fi
+      switch_state "$kind"
+      if [ "$switch_value" != off ]; then hit=$path; fi
       break
     done
     if [ -n "$hit" ]; then break; fi
@@ -60,7 +81,8 @@ else
   message="silverback: this edits $hit, $what. Approve only if you asked for this edit."
 fi
 decision=ask
-if printf '%s' "$payload" | grep -q '"client_type"[[:space:]]*:[[:space:]]*"kimi'; then
+re='"client_type"[[:space:]]*:[[:space:]]*"kimi'
+if [[ $payload =~ $re ]]; then
   # Kimi Code documents deny and no ask.
   decision=deny
   message="$message Kimi Code cannot ask for approval, so the edit is blocked: the user makes it."

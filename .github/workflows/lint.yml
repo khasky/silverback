@@ -13,6 +13,7 @@ jobs:
     # The hooks ship in bash and PowerShell, and Windows is where both run:
     # Claude Code starts the .sh hooks through Git Bash, Codex the .ps1 ones
     # through Windows PowerShell. Each runner exercises every shell it has.
+    # macOS runs the .sh hooks under its own /bin/bash, which is bash 3.2.
     strategy:
       fail-fast: false
       matrix:
@@ -21,12 +22,22 @@ jobs:
             python: python3
           - os: windows-latest
             python: python
+          - os: macos-latest
+            python: python3
     runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+
+      # The runner image may put a newer bash first on PATH; the gates must run
+      # the hooks under the bash 3.2 a Mac ships with.
+      - name: the system bash first on PATH (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          echo /bin >> "$GITHUB_PATH"
+          /bin/bash --version | head -n 1
 
       # Every check lives in the script so the pre-commit hook runs the same
       # code; a gate added here alone could pass locally and fail on the server.

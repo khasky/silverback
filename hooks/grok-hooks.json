@@ -23,11 +23,6 @@
             "type": "command",
             "command": "bash \"${GROK_PLUGIN_ROOT:-}/hooks/guard-switch.sh\"",
             "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "bash \"${GROK_PLUGIN_ROOT:-}/hooks/verify.sh\" prompt",
-            "timeout": 10
           }
         ]
       }

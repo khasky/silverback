@@ -1221,6 +1221,14 @@ VERIFY_STEPS = [
     ("edit", {}, None),
     ("prompt", {}, None),
     ("stop", {}, False),
+    # guard-switch does the prompt step where an agent wires it in place of
+    # verify prompt; a /silverback command clears the mark too.
+    ("edit", {}, None),
+    ("guard-switch", {"prompt": "next request"}, None),
+    ("stop", {}, False),
+    ("edit", {}, None),
+    ("guard-switch", {"prompt": "/silverback:guard"}, None),
+    ("stop", {}, False),
     ("switch", "verify=observe", None),
     ("edit", {}, None),
     ("stop", {}, False),
@@ -1286,7 +1294,10 @@ def plugin_verify_check_sends_back_unchecked_edits() -> list[str]:
                     (home / ".silverback" / "guard").write_text(extra + "\n", encoding="utf-8")
                     continue
                 payload = json.dumps({"session_id": "s-1", **extra})
-                run = run_hook(runtime, root, "verify", [event], payload, env)
+                if event == "guard-switch":
+                    run = run_hook(runtime, root, "guard-switch", [], payload, env)
+                else:
+                    run = run_hook(runtime, root, "verify", [event], payload, env)
                 if run.returncode:
                     found.append(f"{runtime[0]} verify {event} exited {run.returncode}: {run.stderr.strip()[:120]}")
                     break

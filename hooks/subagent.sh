@@ -7,7 +7,8 @@ set -euo pipefail
 cat > /dev/null || true
 # /silverback:rules off writes rules=off to the switch file: no ruleset then.
 . "$(dirname "${BASH_SOURCE[0]}")/switch.sh"
-if [ "$(switch_state rules)" = off ]; then exit 0; fi
+switch_state rules
+if [ "$switch_value" = off ]; then exit 0; fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 
 # Only git and the OS shell are assumed, so the JSON string is escaped by awk.

@@ -1,9 +1,16 @@
-# PowerShell twin of guard-switch.sh: the same commands, file and messages.
+# PowerShell twin of guard-switch.sh: the same commands, file and messages, and
+# the same prompt step of the verification check (verify.ps1 prompt).
 # scripts/lint.py runs both scripts against the same prompts.
 $ErrorActionPreference = 'Stop'
 
+$raw = [Console]::In.ReadToEnd()
+$userHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }
+# A new request starts the verification check clean (see verify.ps1).
+if ($raw -match '"(session_id|sessionId)"\s*:\s*"([A-Za-z0-9_-]+)"') {
+  Remove-Item -LiteralPath (Join-Path $userHome ".silverback/state/$($Matches[2]).edited") -Force -ErrorAction SilentlyContinue
+}
 try {
-  $prompt = [string]([Console]::In.ReadToEnd() | ConvertFrom-Json).prompt
+  $prompt = [string]($raw | ConvertFrom-Json).prompt
 } catch {
   exit 0
 }
@@ -24,7 +31,6 @@ if ($prompt -cmatch $envelope) {
   exit 0
 }
 
-$userHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }
 $switchFile = Join-Path $userHome '.silverback/guard'
 $switches = 'push', 'delete', 'history', 'agents', 'memory', 'git', 'attribution', 'verify'
 . "$PSScriptRoot/switch.ps1"

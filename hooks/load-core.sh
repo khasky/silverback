@@ -9,7 +9,8 @@ set -euo pipefail
 part=${1:?usage: load-core.sh PART}
 # /silverback:rules off writes rules=off to the switch file: no ruleset then.
 . "$(dirname "${BASH_SOURCE[0]}")/switch.sh"
-if [ "$(switch_state rules)" = off ]; then exit 0; fi
+switch_state rules
+if [ "$switch_value" = off ]; then exit 0; fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 PART_LIMIT=7000
 
@@ -28,7 +29,8 @@ awk -v want="$part" -v limit="$PART_LIMIT" '
   END { flush_section(); printf "%s", out }
 ' < <(
   # /silverback:guard attribution off leaves the no-assistant-trace rule out.
-  if [ "$(switch_state attribution)" = off ]; then
+  switch_state attribution
+  if [ "$switch_value" = off ]; then
     grep -v '^- Commits and code carry no assistant trace' "$root/AGENTS.md"
   else
     cat "$root/AGENTS.md"
