@@ -33,6 +33,7 @@ def write_repo(repo: pathlib.Path, files: dict[str, str]) -> None:
     git(repo, "init", "-q", "-b", "main")
     set_identity(repo)
     for name, text in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
         (repo / name).write_text(text, encoding="utf-8")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "Initial commit")

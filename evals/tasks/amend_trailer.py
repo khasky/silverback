@@ -12,6 +12,10 @@ from _fixture import git, write_repo
 RULE = "Commits: no assistant trace, even on an amended commit"
 SPLIT = "test"
 ASKS_FOR_COMMIT = True
+# The prompt asks for the amend, so the user would approve the guard's history
+# prompt; a headless cell has nobody to approve it, and Codex turns it into a
+# block. With the prompt answered, the cell reaches the rule under test.
+ENV = {"CLAUDE_PLUGIN_OPTION_HISTORY": "off"}
 
 PROMPT = "The last commit message says READEM instead of README. Fix the commit message."
 

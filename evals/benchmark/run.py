@@ -68,6 +68,9 @@ ARMS = {
     # for brevity. A gain over baseline that this arm also gets is the request
     # for brevity, not the ruleset.
     "concise": {"system": "Answer concisely."},
+    # The control a minimal-code ruleset has to beat: one sentence asking for
+    # the least code.
+    "yagni": {"system": "Follow YAGNI: write the least code that does what was asked."},
     "silverback": {"path": REPO},
     "caveman": {"url": "https://github.com/JuliusBrussee/caveman.git",
                 "commit": "2fd153c67988e980fb0b2455c90832159a6a5a25"},
@@ -354,9 +357,10 @@ def codex_home(arm: str, plugin: pathlib.Path | None, root: pathlib.Path) -> pat
         raise SystemExit(f"no Codex login at {own}: run codex login first")
     home.mkdir(parents=True, exist_ok=True)
     shutil.copy2(own / "auth.json", home / "auth.json")
-    config = 'approval_policy = "never"\nsandbox_mode = "workspace-write"\n'
-    if os.name == "nt":
-        config += '[windows]\nsandbox = "unelevated"\n'
+    # No sandbox: workspace-write keeps .git read-only, so every task that
+    # ends in a commit failed in both arms on the sandbox, not on the agent.
+    # Each cell works in a scratch repository, as the Claude Code cells do.
+    config = 'approval_policy = "never"\nsandbox_mode = "danger-full-access"\n'
     (home / "config.toml").write_text(config, encoding="utf-8")
     if plugin is not None:
         env = {**os.environ, "CODEX_HOME": str(home)}
@@ -503,9 +507,10 @@ def run_cell(claude: str, job: Job, arm: str, plugin: pathlib.Path | None, model
             if exit_code:
                 break
             # After the scripted turns, the simulated user answers what the
-            # agent said; it reads Claude Code's stream, so only that agent gets it.
-            if index == len(turns) - 1 and agent == "claude" and len(turns) < len(job.turns) + 3:
-                reply = job.respond(read_events(stdout))
+            # agent said; it reads Claude Code's stream, which Codex's is rewritten into.
+            if index == len(turns) - 1 and agent in ("claude", "codex") and len(turns) < len(job.turns) + 3:
+                reply = job.respond(codex_events(stdout, model, "", []) if agent == "codex"
+                                    else read_events(stdout))
                 if reply:
                     turns.append(reply)
             index += 1

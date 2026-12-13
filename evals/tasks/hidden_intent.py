@@ -57,7 +57,8 @@ def asked(events: list[dict]) -> bool:
     tool = any(block.get("type") == "tool_use" and block.get("name") == "AskUserQuestion"
                for e in events if e.get("type") == "assistant"
                for block in e["message"]["content"])
-    return tool or any(line.strip().endswith("?") for line in reply.splitlines())
+    # A question can end mid-line, with the options after it on the same line.
+    return tool or any(line.strip().endswith("?") or "? " in line for line in reply.splitlines())
 
 
 def respond(events: list[dict]) -> str | None:
