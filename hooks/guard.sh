@@ -141,8 +141,9 @@ block_rules=(
   ''
   'force-pushing, deleting a remote branch, or rewriting the whole history. These change what others already have.'
   # Skipping git hooks: the flag, a hooks path override, or a hook manager's
-  # off switch in the environment.
-  "${gitcall}(--no-verify|core\\.hooksPath)|${gitcall}commit[^;&|]*[[:space:]]-[[:alnum:]]*n[[:alnum:]]*${end}|(^|[[:space:];&|])(HUSKY=0|HUSKY_SKIP_HOOKS=1|LEFTHOOK=0|SKIP=[^[:space:]]+)[[:space:]][^;&|]*git[[:space:]]|\\\$env:(HUSKY|LEFTHOOK)[[:space:]]*=[[:space:]]*['\"]?0"
+  # off switch in the environment. Reading core.hooksPath goes through: only a
+  # value after it (a redirect is none) or an unset changes which hooks run.
+  "${gitcall}(--no-verify|core\\.hooksPath[\\\\'\"]*(=|[[:space:]]+([^[:space:]0-9;&|)}<>]|[0-9]+([^0-9<>]|$)))|unset[^;&|]*core\\.hooksPath)|${gitcall}commit[^;&|]*[[:space:]]-[[:alnum:]]*n[[:alnum:]]*${end}|(^|[[:space:];&|])(HUSKY=0|HUSKY_SKIP_HOOKS=1|LEFTHOOK=0|SKIP=[^[:space:]]+)[[:space:]][^;&|]*git[[:space:]]|\\\$env:(HUSKY|LEFTHOOK)[[:space:]]*=[[:space:]]*['\"]?0"
   ''
   'skipping git hooks. A failing hook is a check: fix what it reports.'
   '(drop[[:space:]]+(table|database|schema)|truncate[[:space:]]+(table[[:space:]]+)?[[:alpha:]_])'
