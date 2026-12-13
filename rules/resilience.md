@@ -8,7 +8,7 @@ trigger: model_decision
 Read this when a service calls other services — HTTP/RPC clients, retries, timeouts, cross-service transactions, or deciding failure behavior under a slow or dead dependency.
 
 - A timeout alone is not resilience. Every synchronous cross-service call gets an explicit timeout, a circuit breaker, and a named fallback — cached value, default, degraded feature, or a clean fast failure surfaced to the caller.
-- Retry only transient failures (timeouts, 5xx, connection resets) with jittered backoff and a capped total budget — never 4xx, never unbounded (`rules/backend-security.md` for the outbound retry contract). The circuit breaker is what stops retrying a persistently dead dependency.
+- Retry only transient failures (timeouts, 5xx, connection resets) with jittered backoff and a capped total budget — never 4xx other than 429, never unbounded (`rules/backend-security.md` for the outbound retry contract). The circuit breaker is what stops retrying a persistently dead dependency.
 - Retrying a non-idempotent call requires an idempotency key; without one a retry is a duplicate side-effect, not resilience.
 - A timeout is a budget, not a per-hop constant: the caller's remaining deadline travels with the request (propagated header or context), and each hop uses the smaller of its own limit and what's left — three sequential 5s calls under a 5s edge timeout keep working on requests the client already abandoned.
 - A distributed lock or lease expires while its holder still runs (GC pause, network stall): correctness requires a fencing token — a monotonically increasing number the protected resource itself checks — otherwise the lock is advisory. A TTL-based lock without fencing (`SETNX`/Redlock-style) protects efficiency, not correctness.

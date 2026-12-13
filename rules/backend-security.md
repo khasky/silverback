@@ -31,7 +31,7 @@ Read this when writing or reviewing server-side code (HTTP APIs, auth, database 
 - Multi-step flows (checkout, onboarding, KYC, approval) enforce order and completion server-side: posting straight to the final endpoint must fail. Client-side sequencing is not enforcement.
 - Persist token hashes, never raw tokens: store a `sha256`/argon2 hash of reset/verify/session tokens, look them up by `hash + expiresAt > now`, and delete all of a user's tokens in the same transaction that consumes one. A leaked table then yields nothing usable.
 - Validate and coerce every request at the trust boundary before the handler — body, query, and path params — with a schema (JSON Schema or the ecosystem's schema validator).
-- Reject unknown keys (`additionalProperties: false` or the validator's strict mode) to block mass-assignment.
+- Reject unknown keys (`additionalProperties: false` or the validator's strict mode) to block mass-assignment; on a published endpoint that tightening is a breaking change (`rules/public-api-design.md`).
 - Require ≥1 field on PATCH so an empty update can't silently no-op.
 - Coerce and bound path params to their real type and range (a positive integer, not a string that parses).
 - Whitelist the response too, not just input: serialize responses through an explicit schema/DTO so internal columns (password hashes, internal flags) can't leak by accident.
@@ -59,7 +59,7 @@ Read this when writing or reviewing server-side code (HTTP APIs, auth, database 
 - Keep server processes stateless: no module-level caches, sessions, or uploads held in process memory; externalize to a store. Anything that holds per-user data — a store, a query client, an authenticated API client, a render cache — is created in request scope, since a module-level instance on a server shared by requests hands one user's data to the next request.
 - The one narrow exception — a small, bounded, safe-to-lose in-process cache — is defined in `rules/caching.md`.
 - Cache keys encode scope — tenant, user, locale, schema version; permission- or billing-sensitive data never under a shared key. Repeated from `rules/caching.md` because a mis-scoped key is a cross-tenant data leak, not a staleness bug.
-- Calling external APIs: never retry 4xx (fix input or credentials). This is the canonical outbound-retry contract — `rules/resilience.md` and `rules/messaging.md` defer here.
+- Calling external APIs: never retry 4xx other than the 429 below (fix input or credentials). This is the canonical outbound-retry contract — `rules/resilience.md` and `rules/messaging.md` defer here.
 - Retry 429 per `Retry-After` with jitter, and 5xx with capped exponential backoff (3–5 attempts): retries without jitter arrive together and re-trigger the overload they wait out.
 - A state-mutating retry to an external API needs an idempotency key, or a retry of a call that did land repeats its side effect.
 - A mid-stream (SSE) error from an external API is terminal — restart, don't resume.

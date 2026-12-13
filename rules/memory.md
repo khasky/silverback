@@ -7,7 +7,7 @@ trigger: model_decision
 
 Read this when the agent has persistent memory (native or via a memory tool).
 
-- Never store secrets, tokens, credentials, or private data (core Boundaries rule — repeated here because memory is where it leaks).
+- Never store secrets, tokens, credentials, or private data (core Security rule, extended here to memory, because memory is where it leaks).
 - Respect explicit privacy markers (`<private>` or similar): marked content is never persisted.
 - Auto-capturing memory tools (hook-driven) persist tool output automatically, without your curation, and may not honor the privacy markers above — so keep secrets out of command output and stdout, not only out of notes you choose to save.
 - Hook-driven capture is always on once installed: treat every shell and tool output as persisted. Verify the tool's skip-list actually covers shell output before trusting it — most don't.

@@ -1,11 +1,11 @@
 ---
-description: "Any commit message, PR title or branch name."
+description: "A commit body, a series of commits, a type-prefixed commit style, a security fix, a PR title or a branch name."
 trigger: model_decision
 ---
 
 # Commit message prose
 
-Read this when writing any commit message, PR title or branch name, planning or rebuilding a commit series, or reviewing commit messages. Every rule here is style-agnostic: whether the repo dresses subjects as `type(scope): summary` or as a plain capitalized sentence changes nothing below, and the same body text serves both.
+Read this when a commit needs a body, a proposal holds more than one commit, the repository's subjects carry a type prefix, the change is a security fix, or the task is a PR title, a branch name, a commit series to plan or rebuild, or a review of commit messages. A single subject-only commit in a plain-sentence repository takes its shape from the core's Commits section and needs nothing here. Every rule here is style-agnostic: whether the repo dresses subjects as `type(scope): summary` or as a plain capitalized sentence changes nothing below, and the same body text serves both.
 
 ## House style, shape and type
 

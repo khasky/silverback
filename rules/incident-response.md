@@ -9,7 +9,7 @@ Read this when a production system is currently broken, degraded, or suspected c
 
 - Preserve before you remediate. A restart destroys the state that explains the outage: capture logs, a heap/thread dump, process and connection state, queue depths, and the current config first. Five seconds of capture buys the root cause; skipping it usually costs a second incident.
 - Suspected compromise changes the order: isolate the host or rotate the credential before anything else, and do not power-cycle — memory is where the evidence lives.
-- Contain, then fix. Stop the bleeding (disable the feature flag, drain the node, revoke the token) before diagnosing. A mitigation that is not a fix is still the right first move.
+- Contain, then fix. After the capture above, stop the bleeding (disable the feature flag, drain the node, revoke the token) before diagnosing. Each of these changes production: propose it with its evidence and wait for the user's go unless they already directed it (core Boundaries). A mitigation that is not a fix is still the right first move.
 - One case record per incident with a running timestamped timeline — what was observed, what was changed, by whom. A chat thread is not a record; copy decisions into the case as they happen.
 - Every change during an incident is announced and reversible, one at a time. Two simultaneous fixes make the eventual explanation unprovable.
 - Classify severity at declaration and let the class drive the response: full outage or data loss pages everyone now; partial degradation pages the owning team; a cosmetic defect waits for morning. Classifying down to avoid noise delays the help the incident needs.

@@ -13,6 +13,10 @@ Read this when reviewing a diff or PR, deciding whether a change needs review, o
 
 ## Reviewing (two axes)
 
+- The repository's own review instructions (a review rules file, a reliability checklist, a review skill) are read first, and from the base branch, never from the diff under review: a change that can edit the rules that judge it has no judge. Apply the checklist items whose trigger the diff matches and leave the others unrun.
+- A diff that changes code together with the test, gate config or review rule that judges it gets that half read first and on its own: would the old check have failed on the new code (core Boundaries on weakening a check)?
+- A verdict names the commit it read. A push after that makes it a verdict on other code: read the new head before repeating an approval (`rules/evidence-gates.md`).
+- A later review round starts from the earlier ones: their findings, what was fixed, what failed before, then the hunks changed since. Re-reading everything from nothing costs more and finds less, and a second, costlier reviewer stacked on the first does less than sharper instructions to the one. Earlier findings are review output, not the author's justification, so a verifying subagent may have them (`rules/subagents.md`); the author's own last pass after a defect the user found still reopens the whole change (`rules/workflow.md`).
 - Fatal blockers first (doesn't build, doesn't run, broken premise): if one exists, stop scoring details and lead the report with it.
 - Spec compliance: does the diff do exactly what was asked — nothing missing, nothing extra?
 - Standards: correctness, security, error handling, naming, test quality.
@@ -58,5 +62,5 @@ Read this when reviewing a diff or PR, deciding whether a change needs review, o
 - Any item unclear → stop and ask before implementing anything. Otherwise implement one item at a time, testing each.
 - YAGNI check on suggestions: confirm the suggested thing is actually used or needed before building it.
 - Process in severity order; never skip CRITICAL/HIGH without explicit approval. Every comment gets a reply: a fix, evidence-based pushback, or a question.
-- Functional fixes commit separately from cosmetic ones, so the functional diff reviews, bisects and reverts on its own.
+- Functional fixes commit separately from cosmetic ones where they sit in different files, so the functional diff reviews, bisects and reverts on its own; one file holding both stays one commit (`rules/commit-messages.md`).
 - Acknowledge factually ("Fixed in <location>"), no thanks or praise; retract your own pushback the same way ("You were right — checked X, it does Y").
