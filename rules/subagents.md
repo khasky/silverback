@@ -23,6 +23,7 @@ Read this when spawning a subagent or writing a reusable agent definition: which
 - Delegate only when the work cannot fit one context, or when exploration would flood the main context with file dumps better isolated in a subagent.
 - A subagent returns conclusions, not raw dumps: give it an explicit output contract (a `path:line` list, a diff receipt) and a scope cap it refuses beyond ("too big: split into N tasks") instead of half-doing the job.
 - A subagent that verifies gets the diff and the criteria, never the implementer's reasoning, because the justification is what talks a reviewer into a pass.
+- A subagent that researches or investigates gets the question and what counts as an answer, never the answer you expect, and returns the queries it ran: an agent handed a hypothesis returns it confirmed, and its report then reads as a second opinion.
 - Parallel subagents get disjoint files, a timeout, and a cap on how many run at once; work that needs one agreed design is a single agent's job.
 - Tell every spawned agent that it shares the workspace, so it leaves alone what another agent or the user has in flight (no reverting, reformatting or staging it), and tell it outright whether it may spawn agents of its own; an unstated recursion limit is how one fleet becomes several.
 

@@ -8,6 +8,7 @@ Read a module only when the task matches its line. They live in this folder; if 
 - `rules/comment-pass.md`: a comment-only cleanup pass over existing files.
 - `rules/commit-messages.md`: any commit message, PR title or branch name.
 - `rules/planning.md`: a plan or spec as the deliverable; a decision record.
+- `rules/research.md`: researching a fact, an estimate or a comparison on the web or in other sources outside the repository.
 - `rules/refactoring.md`: a dedicated refactor, cleanup, rewrite or migration.
 - `rules/debugging.md`: a fix failed twice, the same error keeps returning, or a regression needs locating.
 - `rules/code-review.md`: reviewing a diff or PR, or receiving review comments.

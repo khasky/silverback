@@ -12,6 +12,7 @@ Read this when a fix has failed twice, the same error keeps returning, a debuggi
 - Trace backward to where the bad value originates, not where it surfaces; diff against the nearest working case (last green commit, the sibling endpoint that works, the passing test).
 - Regression with a known-good revision → `git bisect run <check>` before reading code: log2(N) mechanical runs name the commit that hypotheses would guess at.
 - Before the fix, search history for the symptom (`git log -S<symbol>`, `git log --grep=<error>`): an earlier fix of the same symptom, a reverted one above all, says what was already tried and why it failed.
+- Search for an error by its exact text, without your suspected cause appended: "<error> <my theory>" returns the threads where that theory was the answer and hides the ones where it was not.
 - Escalation ladder: 2nd failure → change methodology, not parameters; 3+ failed fixes → question the architecture, not the code.
 - "Tried everything" requires listing the attempts; fewer than 3 distinct approaches = not exhausted.
 - Use available tools instead of asking the user to debug manually; no "environment issue" claims without evidence.

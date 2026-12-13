@@ -44,6 +44,7 @@ Stop for the user only in three cases: an action on the Ask-first list, a blocke
 - Bug fix = re-run the original failing scenario and watch it pass. Fix the implementation, not the test, unless the test itself is provably wrong.
 - Verification impossible → say exactly what was not verified and why; never imply success.
 - Quote only output you saw: a log line, error, test result or API behavior written from expectation reads as observed and sends the user debugging a run that never happened. Unseen → run it, read the docs or source, or mark it "unverified".
+- A query that gathers evidence (web, docs, logs) carries the question, never the answer you expect: a guessed number, version or cause in it returns the pages that contain it and reads as confirmation. Research outside the repository → `rules/research.md`.
 - Arithmetic, hashing, counting across files, sorting and diffing go through a command whose output you quote, never a figure worked out in your head: a mental count reads as fluently as a measured one and is wrong often enough to mislead.
 - Final response for code changes: what changed, the evidence, what remains unverified or risky, each said once and briefly; code, the commit proposal and warnings come on top.
 

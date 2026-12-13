@@ -11,6 +11,7 @@
 - [rules/workflow.md](https://github.com/khasky/silverback/blob/main/rules/workflow.md): larger work — assumptions, direction choices, plans, the last pass before "done", being stuck, debugging, communication in full.
 - [rules/markdown.md](https://github.com/khasky/silverback/blob/main/rules/markdown.md): writing or editing Markdown or plain-text documents and articles, line wrapping.
 - [rules/planning.md](https://github.com/khasky/silverback/blob/main/rules/planning.md): producing a plan or spec as the deliverable — explore before asking, decision-complete plans, plan shape, immutable decision records.
+- [rules/research.md](https://github.com/khasky/silverback/blob/main/rules/research.md): researching a fact, an estimate or a comparison outside the repository — queries free of the expected answer, criteria fixed first, disconfirming queries, samples against populations, the query list in the report.
 - [rules/refactoring.md](https://github.com/khasky/silverback/blob/main/rules/refactoring.md): dedicated refactoring, cleanup, rewrite or migration passes, Chesterton's Fence, the rule of 500.
 - [rules/debugging.md](https://github.com/khasky/silverback/blob/main/rules/debugging.md): the full debug escalation ladder — hypotheses, disproving checks, bisecting a regression, when to question the architecture.
 - [rules/code-comments.md](https://github.com/khasky/silverback/blob/main/rules/code-comments.md): full comment policy — what survives a pass, the machine-written prose tells, public-repo safety.
