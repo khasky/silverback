@@ -45,7 +45,8 @@
           {
             "type": "command",
             "command": "bash \"${GROK_PLUGIN_ROOT:-}/hooks/guard.sh\"",
-            "timeout": 10
+            "timeout": 10,
+            "failClosed": true
           }
         ]
       },
@@ -55,7 +56,8 @@
           {
             "type": "command",
             "command": "bash \"${GROK_PLUGIN_ROOT:-}/hooks/guard-files.sh\"",
-            "timeout": 10
+            "timeout": 10,
+            "failClosed": true
           }
         ]
       }

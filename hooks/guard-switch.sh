@@ -3,8 +3,8 @@
 # first turns the guard's prompts (push, recursive delete, history rewrite,
 # protected files) and the attribution rule off or on and sets the
 # verification check at the end of a turn to on, observe or off; the second
-# turns the ruleset the plugin's hooks put in context off or on, leaving every
-# guard as it is. It answers the command itself and blocks the prompt, so no
+# turns the ruleset the plugin's hooks put in context off or on, or cuts it to
+# its lite form, leaving every guard as it is. It answers the command itself and blocks the prompt, so no
 # model turn runs and the agent never writes the switch file. Any other prompt
 # passes untouched, a bare /guard or /rules included: that name may belong to
 # another plugin.
@@ -78,6 +78,8 @@ line() {
   now=$(state "$1")
   if [ "$1" = verify ]; then
     flip='on|observe|off'
+  elif [ "$1" = rules ]; then
+    flip='on|lite|off'
   elif [ "$now" = on ]; then flip=off; else flip=on; fi
   if [ "$1" = rules ]; then
     printf '%s: %s (/silverback:rules %s)' "$(label "$1")" "$now" "$flip"
@@ -91,8 +93,8 @@ set -- ${words[@]+"${words[@]}"}
 name='' value=''
 if [ "$command" = rules ]; then
   title='silverback rules:'
-  usage='usage: /silverback:rules [on|off].'
-  if [ $# -eq 1 ] && [[ $1 =~ ^(on|off)$ ]]; then name=rules value=$1; fi
+  usage='usage: /silverback:rules [on|lite|off].'
+  if [ $# -eq 1 ] && [[ $1 =~ ^(on|lite|off)$ ]]; then name=rules value=$1; fi
 else
   title='silverback guard:'
   usage='usage: /silverback:guard [push|delete|history|agents|memory|git|attribution] [on|off], /silverback:guard verify [on|observe|off].'

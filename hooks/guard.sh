@@ -25,6 +25,11 @@ if [[ $payload =~ $re ]]; then codex=1; fi
 kimi=0
 re='"client_type"[[:space:]]*:[[:space:]]*"kimi'
 if [[ $payload =~ $re ]]; then kimi=1; fi
+# Kimi Code lets a call through when a hook ends with any status but 2, so
+# there a guard that breaks blocks the call instead of waving it through.
+if [ "$kimi" = 1 ]; then
+  trap 'status=$?; if [ "$status" != 0 ] && [ "$status" != 2 ]; then echo "silverback: the guard failed (exit $status), so the call is blocked: the user runs it." >&2; exit 2; fi' EXIT
+fi
 # Copilot CLI (its hooks file sets SILVERBACK_AGENT) reads the decision from
 # top-level fields and denies an exit-2 call without showing the reason. It
 # asks the user before a shell call itself, so there the block rules run, which
@@ -193,6 +198,8 @@ agent='\[bot\]|@(anthropic\.com|openai\.com|cursor\.com|aider\.chat|all-hands\.d
 # with (/silverback:guard <switch> off, written to the switch file by
 # guard-switch). Whether a prompt asked for the push or the rewrite cannot be
 # read from its words in every language, so the user confirms the call itself.
+amend="${gitcall}commit[^;&|]*--amend|"
+if [ "$codex" = 1 ]; then amend=''; fi
 ask_rules=(
   "${gitcall}commit"
   "co-authored-by[[:space:]]*:[^;]*(${agent})"
@@ -211,8 +218,10 @@ ask_rules=(
   'this deletes a directory and everything in it. Approve only if you asked for it.'
   'delete'
   # Rewriting local commits: an amend, a rebase, a forced branch delete. The
-  # steps that finish or abandon a rebase already under way pass.
-  "${gitcall}commit[^;&|]*--amend|git[[:space:]]([^;&|]*[[:space:]])?rebase${end}"
+  # steps that finish or abandon a rebase already under way pass. So does an
+  # amend on Codex, which would turn the prompt into a block of the one
+  # rewrite a user asks for by name.
+  "${amend}git[[:space:]]([^;&|]*[[:space:]])?rebase${end}"
   ''
   'rebase[[:space:]]+--(abort|continue|skip|quit|edit-todo|show-current-patch)'
   'this rewrites or discards commits (amend, rebase). Approve only if you asked for it.'

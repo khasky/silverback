@@ -52,7 +52,7 @@ function Get-Label([string]$name) {
 # One line per switch: its state and the command that changes it.
 function Get-Line([string]$name) {
   $now = Get-Switch $name
-  $flip = if ($name -eq 'verify') { 'on|observe|off' } elseif ($now -eq 'on') { 'off' } else { 'on' }
+  $flip = if ($name -eq 'verify') { 'on|observe|off' } elseif ($name -eq 'rules') { 'on|lite|off' } elseif ($now -eq 'on') { 'off' } else { 'on' }
   if ($name -eq 'rules') { "$(Get-Label $name): $now (/silverback:rules $flip)" }
   else { "$(Get-Label $name): $now (/silverback:guard $name $flip)" }
 }
@@ -62,8 +62,8 @@ $name = ''
 $value = ''
 if ($command -eq 'rules') {
   $title = 'silverback rules:'
-  $usage = 'usage: /silverback:rules [on|off].'
-  if ($words.Count -eq 1 -and $words[0] -match '^(on|off)$') { $name = 'rules'; $value = $words[0] }
+  $usage = 'usage: /silverback:rules [on|lite|off].'
+  if ($words.Count -eq 1 -and $words[0] -match '^(on|lite|off)$') { $name = 'rules'; $value = $words[0] }
 } else {
   $title = 'silverback guard:'
   $usage = 'usage: /silverback:guard [push|delete|history|agents|memory|git|attribution] [on|off], /silverback:guard verify [on|observe|off].'

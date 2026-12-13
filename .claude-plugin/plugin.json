@@ -63,7 +63,7 @@
     "rules": {
       "type": "boolean",
       "title": "Load the ruleset",
-      "description": "Put AGENTS.md in context at session start. Off keeps only the guards. A /silverback:rules setting overrides this.",
+      "description": "Put AGENTS.md in context at session start. Off keeps only the guards. A /silverback:rules setting overrides this, and /silverback:rules lite loads a shorter core.",
       "default": true
     }
   }

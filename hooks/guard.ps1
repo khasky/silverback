@@ -175,8 +175,10 @@ $askRules = @(
      Message = 'this deletes a directory and everything in it. Approve only if you asked for it.'
      Switch = 'delete' },
   # Rewriting local commits: an amend, a rebase, a forced branch delete. The
-  # steps that finish or abandon a rebase already under way pass.
-  @{ Pattern = $gitcall + 'commit[^;&|]*--amend|git\s([^;&|]*\s)?rebase' + $end
+  # steps that finish or abandon a rebase already under way pass. So does an
+  # amend on Codex, which would turn the prompt into a block of the one
+  # rewrite a user asks for by name.
+  @{ Pattern = $(if ($codex) { '' } else { $gitcall + 'commit[^;&|]*--amend|' }) + 'git\s([^;&|]*\s)?rebase' + $end
      Unless = 'rebase\s+--(abort|continue|skip|quit|edit-todo|show-current-patch)'
      Message = 'this rewrites or discards commits (amend, rebase). Approve only if you asked for it.'
      Switch = 'history' },

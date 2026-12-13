@@ -19,6 +19,9 @@
       { "matcher": "edit|write_file|notebook_edit", "hooks": [{ "type": "command", "command": "bash \"${extensionPath}/hooks/verify.sh\" edit" }] },
       { "matcher": "run_shell_command", "hooks": [{ "type": "command", "command": "bash \"${extensionPath}/hooks/verify.sh\" ran" }] }
     ],
+    "PreCompact": [
+      { "hooks": [{ "type": "command", "command": "bash \"${extensionPath}/hooks/compact.sh\"" }] }
+    ],
     "Stop": [
       { "hooks": [{ "type": "command", "command": "bash \"${extensionPath}/hooks/verify.sh\" stop" }] }
     ]

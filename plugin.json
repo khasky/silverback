@@ -10,5 +10,16 @@
   "homepage": "https://github.com/khasky/silverback",
   "repository": "https://github.com/khasky/silverback",
   "license": "MIT",
-  "keywords": ["agents-md", "rules", "coding-standards", "verification", "security", "commits"]
+  "keywords": ["agents-md", "rules", "coding-standards", "verification", "security", "commits"],
+  "extensions": {
+    "com.openai": {
+      "hooks": "./hooks/plugin-hooks.json",
+      "interface": {
+        "displayName": "Silverback",
+        "shortDescription": "One ruleset for coding agents, with guard hooks",
+        "category": "Productivity",
+        "composerIcon": "./assets/icon.svg"
+      }
+    }
+  }
 }

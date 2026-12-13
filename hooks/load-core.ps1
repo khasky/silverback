@@ -7,7 +7,10 @@ param([Parameter(Mandatory = $true)][int]$Part)
 $ErrorActionPreference = 'Stop'
 # /silverback:rules off writes rules=off to the switch file: no ruleset then.
 . "$PSScriptRoot/switch.ps1"
-if ((Get-SwitchState 'rules') -eq 'off') { exit 0 }
+# /silverback:rules lite writes rules=lite: only the sections whose breach
+# costs the most go out (Boundaries, Security, Verification, Commits).
+$rules = Get-SwitchState 'rules'
+if ($rules -eq 'off') { exit 0 }
 $PartLimit = 7000
 $root = Split-Path -Parent $PSScriptRoot
 $lines = [System.IO.File]::ReadAllText((Join-Path $root 'AGENTS.md')) -replace "`r`n", "`n" -split "`n"
@@ -24,6 +27,9 @@ foreach ($line in $lines) {
   $section += $line + "`n"
 }
 if ($section -ne '') { $sections.Add($section) }
+if ($rules -eq 'lite') {
+  $sections = [System.Collections.Generic.List[string]]@($sections | Where-Object { -not $_.StartsWith('## ') -or $_ -match '^## (Boundaries|Security|Verification|Commits)\n' })
+}
 
 $parts = New-Object System.Collections.Generic.List[string]
 $current = ''

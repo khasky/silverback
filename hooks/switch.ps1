@@ -14,6 +14,7 @@ function Get-SwitchState([string]$name) {
   switch -regex ([string]$value) {
     '^(off|false|0)$' { return 'off' }
     '^observe$' { return 'observe' }
+    '^lite$' { if ($name -eq 'rules') { return 'lite' } else { return 'on' } }
     default { return 'on' }
   }
 }

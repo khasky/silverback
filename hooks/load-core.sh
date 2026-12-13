@@ -9,16 +9,21 @@ set -euo pipefail
 part=${1:?usage: load-core.sh PART}
 # /silverback:rules off writes rules=off to the switch file: no ruleset then.
 . "$(dirname "${BASH_SOURCE[0]}")/switch.sh"
+# /silverback:rules lite writes rules=lite: only the sections whose breach
+# costs the most go out (Boundaries, Security, Verification, Commits).
 switch_state rules
 if [ "$switch_value" = off ]; then exit 0; fi
+lite=0
+if [ "$switch_value" = lite ]; then lite=1; fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 PART_LIMIT=7000
 
-awk -v want="$part" -v limit="$PART_LIMIT" '
+awk -v want="$part" -v limit="$PART_LIMIT" -v lite="$lite" '
   # A section runs from one "## " heading to the next; parts are filled with
   # whole sections in order, so reading them in order rebuilds the file.
   function flush_section() {
     if (section == "") return
+    if (lite == 1 && section ~ /^## / && section !~ /^## (Boundaries|Security|Verification|Commits)\n/) { section = ""; return }
     if (current != "" && length(current) + length(section) > limit) { parts++; current = "" }
     current = current section
     if (parts == want - 1) out = current

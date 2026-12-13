@@ -1,6 +1,6 @@
 # Sourced by the hooks: switch_state NAME sets switch_value to the state of one
 # switch (push, delete, history, agents, memory, git, attribution, verify,
-# rules). The last NAME=<state> line of ~/.silverback/guard, which
+# rules; rules also takes lite). The last NAME=<state> line of ~/.silverback/guard, which
 # /silverback:guard and /silverback:rules write, wins; without one, the plugin
 # option Claude Code exports as CLAUDE_PLUGIN_OPTION_<NAME> (set in /plugin or
 # /config); without that, on. A value it does not know reads as on, so a typo
@@ -32,6 +32,7 @@ switch_state() {
   case $value in
     [Oo][Ff][Ff] | [Ff][Aa][Ll][Ss][Ee] | 0) switch_value=off ;;
     [Oo][Bb][Ss][Ee][Rr][Vv][Ee]) switch_value=observe ;;
+    [Ll][Ii][Tt][Ee]) if [ "$1" = rules ]; then switch_value=lite; else switch_value=on; fi ;;
     *) switch_value=on ;;
   esac
 }

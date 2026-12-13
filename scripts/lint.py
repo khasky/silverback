@@ -379,6 +379,12 @@ def plugin_manifests_resolve() -> list[str]:
     if agent.get("version") != gemini.get("version"):
         found.append(f"plugin.json version {agent.get('version')!r} differs from gemini-extension.json "
                      f"{gemini.get('version')!r}")
+    # Codex (codex-cli 0.177) takes the root manifest once it exists and reads
+    # hooks only from its own extension block there: without it no hook runs.
+    openai = agent.get("extensions", {}).get("com.openai", {})
+    if openai.get("hooks") != codex.get("hooks") or openai.get("interface") != codex.get("interface"):
+        found.append("plugin.json extensions[\"com.openai\"] hooks and interface differ from "
+                     ".codex-plugin/plugin.json - Codex would load no hooks")
     # awesome-codex-plugins lists a plugin only with a semver version and an icon.
     if codex.get("version") != gemini.get("version"):
         found.append(f".codex-plugin/plugin.json version {codex.get('version')!r} differs from "
@@ -655,11 +661,13 @@ GUARD_ASK_CASES = [
 
 
 # Codex sends a turn_id and runs a call it was asked about anyway, so there
-# every ask becomes a deny that names the switch turning the rule off.
+# every ask becomes a deny that names the switch turning the rule off; an
+# amend passes there, since a deny would block the rewrite users ask for.
 GUARD_CODEX_CASES = [
     ("git push origin main", "deny"),
     ("rm -rf node_modules dist", "deny"),
-    ("git commit --amend -m x", "deny"),
+    ("git commit --amend -m x", None),
+    ("git rebase -i HEAD~3", "deny"),
     ("git status", None),
     ("git reset --hard", "block"),
 ]
@@ -836,6 +844,9 @@ def plugin_loads_whole_core() -> list[str]:
 
 
 SUBAGENT_SECTIONS = ("## Boundaries", "## Security", "## Verification")
+# A built-in agent that only reads gets no Boundaries.
+READER_SECTIONS = ("## Security", "## Verification")
+LITE_SECTIONS = ("## Boundaries", "## Security", "## Verification", "## Commits")
 
 
 def guard_reply(push: str, delete: str, news: str = "", history: str = "on", 
@@ -968,7 +979,7 @@ def rules_reply(state: str, news: str = "") -> str:
     # with the command that changes it and when a change takes effect.
     return "\n".join([
         "silverback rules:" + (f" {news}" if news else ""),
-        f"ruleset: {state} (/silverback:rules {'off' if state == 'on' else 'on'})",
+        f"ruleset: {state} (/silverback:rules on|lite|off)",
         "A change reaches the main session at its next start (a new session or /clear) and subagents at once. "
         "The guard hooks stay as /silverback:guard sets them.",
     ])
@@ -977,6 +988,8 @@ def rules_reply(state: str, news: str = "") -> str:
 # One session in order, as GUARD_SWITCH_STEPS. A prompt step names the whole
 # answer (None: not the command, passes untouched); a "ruleset" step says
 # whether the ruleset hooks (load-core, subagent, compact) print anything; a
+# "lite" step says whether load-core prints the lite sections alone, in one
+# part; a
 # command step says whether the guard asks (None: it blocks). With the ruleset
 # off every guard answers as it did with it on.
 RULES_SWITCH_STEPS = [
@@ -988,8 +1001,8 @@ RULES_SWITCH_STEPS = [
     ("command", "git push", True),
     ("command", "printenv", None),
     ("prompt", "/silverback:rules OFF", rules_reply("off", "ruleset is already off.")),
-    ("prompt", "/silverback:rules maybe", rules_reply("off", "usage: /silverback:rules [on|off].")),
-    ("prompt", "/silverback:rules on off", rules_reply("off", "usage: /silverback:rules [on|off].")),
+    ("prompt", "/silverback:rules maybe", rules_reply("off", "usage: /silverback:rules [on|lite|off].")),
+    ("prompt", "/silverback:rules on off", rules_reply("off", "usage: /silverback:rules [on|lite|off].")),
     ("prompt", "/silverback:rulesx on", None),
     ("prompt", "<command-name>/rules</command-name><command-args>on</command-args>", None),
     ("ruleset", "", False),
@@ -997,6 +1010,11 @@ RULES_SWITCH_STEPS = [
                "<command-name>/silverback:rules</command-name>\n"
                "<command-args>on</command-args>", rules_reply("on", "ruleset turned on.")),
     ("ruleset", "", True),
+    ("prompt", "/silverback:rules lite", rules_reply("lite", "ruleset turned lite.")),
+    ("ruleset", "", True),
+    ("lite", "", True),
+    ("prompt", "/silverback:rules on", rules_reply("on", "ruleset turned on.")),
+    ("lite", "", False),
 ]
 
 
@@ -1029,6 +1047,14 @@ def plugin_rules_switch_turns_the_ruleset_off_and_on() -> list[str]:
                         if run.returncode or bool(run.stdout.strip()) != expect:
                             verdict = "printed nothing" if expect else "still printed the ruleset"
                             found.append(f"{runtime[0]} {hook} {verdict} at that step (exit {run.returncode})")
+                elif kind == "lite":
+                    first = run_hook(runtime, root, "load-core", ["1"], "", env).stdout.replace("\r\n", "\n")
+                    second = run_hook(runtime, root, "load-core", ["2"], "", env).stdout
+                    lite = (re.findall(r"(?m)^## .*", first) == list(LITE_SECTIONS) and not second.strip()
+                            and len(first) <= HOOK_OUTPUT_LIMIT)
+                    if lite != expect:
+                        found.append(f"{runtime[0]} load-core {'did not print' if expect else 'still printed'} "
+                                     f"the lite ruleset at that step")
                 else:
                     payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": text}})
                     run = run_hook(runtime, root, "guard", [], payload, env)
@@ -1046,14 +1072,15 @@ def plugin_subagent_hook_carries_the_hard_rules() -> list[str]:
     # shell and under the inline output limit.
     runtimes, found = hook_runtimes()
     core = read(CORE).replace("\r\n", "\n")
-    expected = "".join(section for section in re.split(r"(?m)^(?=## )", core)
-                       if section.startswith(SUBAGENT_SECTIONS))
+    expected = {kind: "".join(section for section in re.split(r"(?m)^(?=## )", core) if section.startswith(names))
+                for kind, names in (("general-purpose", SUBAGENT_SECTIONS), ("Explore", READER_SECTIONS),
+                                    ("Plan", READER_SECTIONS), ("my-plugin:Explorer", SUBAGENT_SECTIONS))}
     with tempfile.TemporaryDirectory() as scratch:
         root = plugin_copy(scratch)
         env = scratch_home(pathlib.Path(scratch) / "home")
         notes = set()
-        for runtime in runtimes:
-            run = run_hook(runtime, root, "subagent", [], json.dumps({"agent_type": "Explore"}), env)
+        for runtime, kind in ((r, k) for r in runtimes for k in expected):
+            run = run_hook(runtime, root, "subagent", [], json.dumps({"agent_type": kind}), env)
             try:
                 output = json.loads(run.stdout)["hookSpecificOutput"]
                 note = output["additionalContext"]
@@ -1062,12 +1089,12 @@ def plugin_subagent_hook_carries_the_hard_rules() -> list[str]:
                 continue
             if run.returncode or output.get("hookEventName") != "SubagentStart":
                 found.append(f"{runtime[0]} subagent hook exited {run.returncode} for {output.get('hookEventName')!r}")
-            if not note.endswith(expected):
-                found.append(f"{runtime[0]} subagent hook does not carry {', '.join(SUBAGENT_SECTIONS)} as the core has them")
+            if note.split("\n\n", 1)[-1] != expected[kind]:
+                found.append(f"{runtime[0]} subagent hook does not give {kind} its sections as the core has them")
             if len(note) > HOOK_OUTPUT_LIMIT:
                 found.append(f"subagent context is {len(note)} characters, over {HOOK_OUTPUT_LIMIT}")
-            notes.add(note)
-        if len(notes) > 1:
+            notes.add((kind, note))
+        if len(notes) > len(expected):
             found.append("the subagent hooks say different things")
     return found
 
@@ -1082,6 +1109,7 @@ GUARD_FILE_CASES = [
     ({"tool_name": "Write", "tool_input": {"file_path": "/home/u/.claude/projects/p/memory/MEMORY.md"}}, "ask"),
     ({"tool_name": "Edit", "tool_input": {"file_path": "/home/u/repo/.github/workflows/ci.yml"}}, "ask"),
     ({"tool_name": "Edit", "tool_input": {"file_path": "/home/u/repo/.gitignore"}}, "ask"),
+    ({"tool_name": "Write", "tool_input": {"file_path": "/home/u/.silverback/guard", "content": "push=off"}}, "ask"),
     ({"tool_name": "Edit", "tool_input": {"file_path": "/home/u/repo/src/app.py"}}, None),
     ({"tool_name": "Edit", "tool_input": {"file_path": "/home/u/repo/docs/agents.md.bak"}}, None),
     ({"tool_name": "Edit", "tool_input": {"file_path": "/home/u/repo/rules/workflow.md"}}, None),

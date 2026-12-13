@@ -1,6 +1,6 @@
 ---
-description: Turn the silverback ruleset off or on, keeping the guard hooks
-argument-hint: "[on|off]"
+description: Turn the silverback ruleset off, on or to its lite form, keeping the guard hooks
+argument-hint: "[on|lite|off]"
 disable-model-invocation: true
 ---
 
