@@ -34,7 +34,8 @@ if ($rules -eq 'lite') {
 $parts = New-Object System.Collections.Generic.List[string]
 $current = ''
 foreach ($section in $sections) {
-  if ($current -ne '' -and ($current.Length + $section.Length) -gt $PartLimit) { $parts.Add($current); $current = '' }
+  # The lite sections go out as one part, as load-core.sh sends them.
+  if ($rules -ne 'lite' -and $current -ne '' -and ($current.Length + $section.Length) -gt $PartLimit) { $parts.Add($current); $current = '' }
   $current += $section
 }
 if ($current -ne '') { $parts.Add($current) }

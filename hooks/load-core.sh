@@ -24,7 +24,9 @@ awk -v want="$part" -v limit="$PART_LIMIT" -v lite="$lite" '
   function flush_section() {
     if (section == "") return
     if (lite == 1 && section ~ /^## / && section !~ /^## (Boundaries|Security|Verification|Commits)\n/) { section = ""; return }
-    if (current != "" && length(current) + length(section) > limit) { parts++; current = "" }
+    # The lite sections go out as one part: an awk that counts bytes would
+    # otherwise push the last of them into a second one.
+    if (lite != 1 && current != "" && length(current) + length(section) > limit) { parts++; current = "" }
     current = current section
     if (parts == want - 1) out = current
     section = ""
