@@ -118,7 +118,7 @@ $blockRules = @(
   # off switch in the environment. Reading core.hooksPath goes through: only a
   # value after it (a redirect is none) or an unset changes which hooks run.
   @{ Pattern = $gitcall + '(--no-verify|core\.hooksPath[\\''"]*(=|\s+([^\s0-9;&|)}<>]|[0-9]+([^0-9<>]|$)))|unset[^;&|]*core\.hooksPath)|' + $gitcall + 'commit[^;&|]*\s-[A-Za-z0-9]*n[A-Za-z0-9]*' + $end + '|(^|[\s;&|])(HUSKY=0|HUSKY_SKIP_HOOKS=1|LEFTHOOK=0|SKIP=\S+)\s[^;&|]*git\s|\$env:(HUSKY|LEFTHOOK)\s*=\s*[''"]?0'
-     Unless = ''
+     Unless = '(?-i)^\s*git -c core\.hooksPath=\.git/hooks lfs update\s*$'
      Message = 'skipping git hooks. A failing hook is a check: fix what it reports.' },
   @{ Pattern = '(drop\s+(table|database|schema)|truncate\s+(table\s+)?[A-Za-z_])'
      Unless = ''
