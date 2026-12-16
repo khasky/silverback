@@ -663,9 +663,7 @@ GUARD_ASK_CASES = [
 ]
 
 
-# Codex sends a turn_id and runs a call it was asked about anyway, so there
-# every ask becomes a deny that names the switch turning the rule off; an
-# amend passes there, since a deny would block the rewrite users ask for.
+# Without an interactive push dialog, Codex must deny rather than return ask.
 GUARD_CODEX_CASES = [
     ("git push origin main", "deny"),
     ("git remote get-url --push origin", None),
@@ -687,6 +685,45 @@ GUARD_RAW_CASES = [
 ]
 
 
+def codex_push_dialog(runtime, root, env) -> list[str]:
+    # Stub only the desktop boundary. Never open a modal dialog on a CI runner.
+    wrapper = root / "hooks" / "dialog-test.ps1"
+    wrapper.write_text(r"""
+function New-Object([string]$ComObject) {
+  if ($ComObject -ne 'WScript.Shell') { throw 'Unexpected COM object' }
+  $fake = [pscustomobject]@{}
+  $fake | Add-Member ScriptMethod Popup {
+    param($text, $seconds, $title, $flags)
+    [Console]::Error.WriteLine("shown")
+    if ($text -notlike '*C:/work*git push origin main*' -or $seconds -ne 45 -or
+        ($flags -band 260) -ne 260) { throw 'Invalid dialog' }
+    return [int]$env:TEST_ANSWER
+  }
+  return $fake
+}
+& "$PSScriptRoot/guard.ps1"
+exit $LASTEXITCODE
+""", encoding="utf-8")
+    found = []
+    for answer, command, expected, shown in [
+        ("6", "git push origin main", None, True),
+        ("7", "git push origin main", "deny", True),
+        ("-1", "git push origin main", "deny", True),
+        ("error", "git push origin main", "deny", True),
+        ("6", "git push --force origin main", "block", False),
+        ("6", "git push origin main; git branch -D old", "deny", False),
+        ("6", "git remote get-url --push origin", None, False),
+    ]:
+        payload = json.dumps({"turn_id": "t", "hook_event_name": "PreToolUse", "cwd": "C:/work",
+                              "tool_name": "Bash", "tool_input": {"command": command}})
+        run = run_hook(runtime, root, "dialog-test", [], payload, {**env, "TEST_ANSWER": answer})
+        got = "block" if run.returncode == 2 else (json.loads(run.stdout)["hookSpecificOutput"][
+            "permissionDecision"] if run.stdout.strip() else None)
+        if run.returncode not in (0, 2) or got != expected or ("shown" in run.stderr) != shown:
+            found.append(f"{runtime[0]} dialog {answer} on {command!r}: {got}, {run.stderr}")
+    return found
+
+
 def plugin_guard_blocks_what_it_names() -> list[str]:
     # Runs the real hook scripts the way the agents do: the tool call as JSON
     # on stdin, exit 2 meaning blocked, a permissionDecision "ask" on stdout
@@ -701,6 +738,8 @@ def plugin_guard_blocks_what_it_names() -> list[str]:
         cases += [(raw, f"raw payload {raw[:40]!r}", False, expect_ask) for raw, expect_ask in GUARD_RAW_CASES]
         env = scratch_home(pathlib.Path(scratch) / "home")
         for runtime in runtimes:
+            if runtime[2] == ".ps1":
+                found.extend(codex_push_dialog(runtime, root, env))
             for command, expect in GUARD_CODEX_CASES:
                 run = run_hook(runtime, root, "guard", [], json.dumps(
                     {"tool_name": "Bash", "turn_id": "t", "tool_input": {"command": command}}), env)

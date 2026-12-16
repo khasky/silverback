@@ -6,9 +6,7 @@ $ErrorActionPreference = 'Stop'
 $raw = [Console]::In.ReadToEnd()
 
 # Codex sends a turn_id with every tool call and Claude Code does not. Codex
-# parses an "ask" decision but runs the call anyway (checked on codex-cli
-# 0.169), so there every ask rule denies instead, and the switch that turns the
-# rule off is named in the reason.
+# parses "ask" but runs the call anyway. Confirm pushes locally on Windows.
 $codex = $raw -match '"turn_id"\s*:'
 # Kimi Code documents deny and no ask, so there ask rules deny too.
 $kimi = $raw -match '"client_type"\s*:\s*"kimi'
@@ -31,12 +29,12 @@ function Write-Decision([string]$message, [string]$switch) {
   } elseif ($codex) {
     $decision = 'deny'
     if ($switch -eq 'push') {
-      $message = 'silverback: push blocked. Codex PreToolUse cannot prompt for confirmation. The user runs the push in a terminal'
+      $message = 'silverback: push blocked. No affirmative Windows confirmation was received for this command.'
     } else {
       $message += ' Codex PreToolUse cannot prompt for confirmation, so the call is blocked: the user runs it'
+      if ($switch) { $message += ", or turns this check off with /silverback:guard $switch off" }
+      $message += '.'
     }
-    if ($switch) { $message += ", or turns this check off with /silverback:guard $switch off" }
-    $message += '.'
   }
   [Console]::Out.WriteLine('{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"' + $decision + '","permissionDecisionReason":"' + $message + '"}}')
 }
@@ -192,13 +190,34 @@ $askRules = @(
      Switch = 'history' }
 )
 . "$PSScriptRoot/switch.ps1"
+$pendingPush = $null
 foreach ($rule in $askRules) {
   if (($copilot -and $rule.Switch -ne 'attribution') -or
       ($rule.Switch -and (Get-SwitchState $rule.Switch) -eq 'off')) { continue }
   if ((Test-Command $rule.Pattern) -and (-not $rule.Also -or (Test-Command $rule.Also)) -and
       (-not $rule.Unless -or -not (Test-Command $rule.Unless))) {
+    # Finish evaluating the other rules before offering to run a compound command.
+    if ($codex -and !$kimi -and $rule.Switch -eq 'push') {
+      $pendingPush = $rule
+      continue
+    }
     Write-Decision $rule.Message $rule.Switch
     exit 0
   }
+}
+if ($pendingPush) {
+  try {
+    $text = "Allow this entire command once? (45 seconds)`n`nFolder: $($parsed.cwd)`n`n$($toolInput.command)"
+    if ($parsed.hook_event_name -eq 'PreToolUse' -and $parsed.cwd -and
+        $text.Length -le 900 -and $text -notmatch '[\x00-\x08\x0b\x0c\x0e-\x1f\p{Cf}]') {
+      # Yes/No, warning icon, No selected, foreground. Only IDYES permits this call.
+      $shell = New-Object -ComObject WScript.Shell
+      $answer = $shell.Popup($text, 45, 'Silverback - Git push', (4 -bor 48 -bor 256 -bor 65536))
+      if ($answer -eq 6) { exit 0 }
+    }
+  } catch {
+    # No desktop, unavailable COM or a failed dialog must leave the push blocked.
+  }
+  Write-Decision $pendingPush.Message $pendingPush.Switch
 }
 exit 0
