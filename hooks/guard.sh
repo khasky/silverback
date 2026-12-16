@@ -50,7 +50,11 @@ decide() {
     message="$message Kimi Code cannot ask for approval, so the call is blocked: the user runs it."
   elif [ "$codex" = 1 ]; then
     decision=deny
-    message="$message Codex cannot ask for approval, so the call is blocked: the user runs it"
+    if [ "$2" = push ]; then
+      message="silverback: push blocked. Codex PreToolUse cannot prompt for confirmation. The user runs the push in a terminal"
+    else
+      message="$message Codex PreToolUse cannot prompt for confirmation, so the call is blocked: the user runs it"
+    fi
     if [ -n "$2" ]; then message="$message, or turns this check off with /silverback:guard $2 off"; fi
     message="$message."
   fi
@@ -208,7 +212,7 @@ ask_rules=(
   'attribution'
   "${gitcall}push([[:space:]]|$)"
   ''
-  ''
+  '^[[:space:]]*git[[:space:]]+remote[[:space:]]+get-url[[:space:]]+--push[[:space:]]+(--all[[:space:]]+)?[A-Za-z0-9_./-]+[[:space:]]*$'
   'this pushes to a remote. Approve only if you asked for it.'
   'push'
   # Any other recursive delete: what it removes is not in git or any remote.

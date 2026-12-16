@@ -30,7 +30,11 @@ function Write-Decision([string]$message, [string]$switch) {
     $message += ' Kimi Code cannot ask for approval, so the call is blocked: the user runs it.'
   } elseif ($codex) {
     $decision = 'deny'
-    $message += ' Codex cannot ask for approval, so the call is blocked: the user runs it'
+    if ($switch -eq 'push') {
+      $message = 'silverback: push blocked. Codex PreToolUse cannot prompt for confirmation. The user runs the push in a terminal'
+    } else {
+      $message += ' Codex PreToolUse cannot prompt for confirmation, so the call is blocked: the user runs it'
+    }
     if ($switch) { $message += ", or turns this check off with /silverback:guard $switch off" }
     $message += '.'
   }
@@ -168,6 +172,7 @@ $askRules = @(
      Message = 'this commit names an AI agent as co-author. Commits carry no assistant trace: approve only if you asked for it.'
      Switch = 'attribution' },
   @{ Pattern = $gitcall + 'push(\s|$)'
+     Unless = '^\s*git\s+remote\s+get-url\s+--push\s+(--all\s+)?[A-Za-z0-9_./-]+\s*$'
      Message = 'this pushes to a remote. Approve only if you asked for it.'
      Switch = 'push' },
   # Any other recursive delete: what it removes is not in git or any remote.

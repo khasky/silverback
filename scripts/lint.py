@@ -625,6 +625,9 @@ GUARD_ASK_CASES = [
     ("git push --follow-tags", True),
     ("git push", True),
     ("git pushover", False),
+    ("git remote get-url --push origin", False),
+    ("git remote get-url --push --all upstream", False),
+    ("git remote get-url --push origin && git push origin main", True),
     ("git commit -m \"fix\n\nCo-Authored-By: Claude <noreply@anthropic.com>\"", True),
     ("git commit -m \"fix\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\"", True),
     ("git add . && git commit -m \"fix\n\nco-authored-by: Copilot <198982749+Copilot@users.noreply.github.com>\"", True),
@@ -665,6 +668,8 @@ GUARD_ASK_CASES = [
 # amend passes there, since a deny would block the rewrite users ask for.
 GUARD_CODEX_CASES = [
     ("git push origin main", "deny"),
+    ("git remote get-url --push origin", None),
+    ("git remote get-url --push origin; git push origin main", "deny"),
     ("rm -rf node_modules dist", "deny"),
     ("git commit --amend -m x", None),
     ("git rebase -i HEAD~3", "deny"),
