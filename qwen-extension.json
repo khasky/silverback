@@ -1,6 +1,6 @@
 {
   "name": "silverback",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "contextFileName": "AGENTS.md",
   "hooks": {
     "UserPromptSubmit": [
