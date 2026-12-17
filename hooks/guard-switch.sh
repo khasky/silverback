@@ -14,7 +14,7 @@
 # is there to remove.
 set -euo pipefail
 
-payload=$(cat)
+IFS= read -r -d '' payload || true
 
 # A new request starts the verification check clean (see verify.sh).
 re='"(session_id|sessionId)"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]+)"'
@@ -33,15 +33,13 @@ fi
 
 # Typed as text the command arrives as is; an interactive session can wrap it
 # as <command-name>/silverback:guard</command-name><command-args>push off</command-args>.
-envelope='<command-name>[[:space:]]*/silverback:(guard|rules)[[:space:]]*</command-name>'
-envelope_args='<command-args>([^<]*)</command-args>'
+envelope='^[[:space:]]*(<command-message>silverback:(guard|rules)</command-message>[[:space:]]*)?<command-name>[[:space:]]*/silverback:(guard|rules)[[:space:]]*</command-name>[[:space:]]*(<command-args>([^<]*)</command-args>)?[[:space:]]*$'
 literal='^[[:space:]]*/silverback:(guard|rules)([[:space:]]+(.*))?$'
 args=''
 if [[ $prompt =~ $envelope ]]; then
-  command=${BASH_REMATCH[1]}
-  if [[ $prompt =~ $envelope_args ]]; then
-    args=${BASH_REMATCH[1]}
-  fi
+  command=${BASH_REMATCH[3]}
+  args=${BASH_REMATCH[5]:-}
+  [ -z "${BASH_REMATCH[2]:-}" ] || [ "${BASH_REMATCH[2]}" = "$command" ] || exit 0
 elif [[ $prompt =~ $literal ]]; then
   command=${BASH_REMATCH[1]}
   args=${BASH_REMATCH[3]}
@@ -54,37 +52,34 @@ switches='push delete history agents memory git attribution verify'
 here=${BASH_SOURCE[0]%[/\\]*}
 if [ "$here" = "${BASH_SOURCE[0]}" ]; then here=.; fi
 . "$here/switch.sh"
-state() {
-  switch_state "$1"
-  echo "$switch_value"
-}
-
 label() {
   case $1 in
-    push) echo 'push prompt' ;;
-    delete) echo 'recursive-delete prompt' ;;
-    history) echo 'history-rewrite prompt' ;;
-    agents) echo 'agent-file prompt' ;;
-    memory) echo 'memory-file prompt' ;;
-    git) echo 'git-file prompt' ;;
-    attribution) echo 'attribution rule and co-author prompt' ;;
-    verify) echo 'verification check' ;;
-    rules) echo 'ruleset' ;;
+    push) description='push prompt' ;;
+    delete) description='recursive-delete prompt' ;;
+    history) description='history-rewrite prompt' ;;
+    agents) description='agent-file prompt' ;;
+    memory) description='memory-file prompt' ;;
+    git) description='git-file prompt' ;;
+    attribution) description='attribution rule and co-author prompt' ;;
+    verify) description='verification check' ;;
+    rules) description='ruleset' ;;
   esac
 }
 # One line per switch: its state and the command that changes it.
 line() {
   local now flip
-  now=$(state "$1")
+  switch_state "$1"
+  now=$switch_value
+  label "$1"
   if [ "$1" = verify ]; then
     flip='on|observe|off'
   elif [ "$1" = rules ]; then
     flip='on|lite|off'
   elif [ "$now" = on ]; then flip=off; else flip=on; fi
   if [ "$1" = rules ]; then
-    printf '%s: %s (/silverback:rules %s)' "$(label "$1")" "$now" "$flip"
+    printf -v reply '%s: %s (/silverback:rules %s)' "$description" "$now" "$flip"
   else
-    printf '%s: %s (/silverback:guard %s %s)' "$(label "$1")" "$now" "$1" "$flip"
+    printf -v reply '%s: %s (/silverback:guard %s %s)' "$description" "$now" "$1" "$flip"
   fi
 }
 
@@ -102,18 +97,29 @@ else
     { [ "$1" = verify ] && [[ $2 =~ ^(on|observe|off)$ ]]; }; }; then name=$1 value=$2; fi
 fi
 if [ -n "$name" ]; then
-  if [ "$(state "$name")" = "$value" ]; then
-    title="$title $(label "$name") is already $value."
+  switch_state "$name"
+  label "$name"
+  if [ "$switch_value" = "$value" ]; then
+    title="$title $description is already $value."
   else
     mkdir -p "${switch_file%/*}"
-    others=$(grep -vE "^$name=" "$switch_file" 2>/dev/null) || true
+    if ! mkdir "$switch_file.lock" 2>/dev/null; then
+      echo "silverback: switch file busy. Check its lock before retrying." >&2
+      exit 2
+    fi
+    trap 'rm -f "$switch_file.lock/new"; rmdir "$switch_file.lock"' EXIT
     {
-      if [ -n "$others" ]; then printf '%s\n' "$others"; fi
+      if [ -f "$switch_file" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+          case $line in "$name="*) continue ;; esac
+          printf '%s\n' "$line"
+        done < "$switch_file"
+      fi
       # Written even when on: the line outranks the plugin option.
       printf '%s=%s\n' "$name" "$value"
-    } > "$switch_file.tmp"
-    mv -f "$switch_file.tmp" "$switch_file"
-    title="$title $(label "$name") turned $value."
+    } > "$switch_file.lock/new"
+    mv -f "$switch_file.lock/new" "$switch_file"
+    title="$title $description turned $value."
   fi
 elif [ $# -ne 0 ]; then
   title="$title $usage"
@@ -121,9 +127,10 @@ fi
 
 reason=$title
 if [ "$command" = rules ]; then
-  reason="$reason\\n$(line rules)\\nA change reaches the main session at its next start (a new session or /clear) and subagents at once. The guard hooks stay as /silverback:guard sets them."
+  line rules
+  reason="$reason\\n$reply\\nA change reaches the main session at its next start (a new session or /clear) and subagents at once. The guard hooks stay as /silverback:guard sets them."
 else
-  for name in $switches; do reason="$reason\\n$(line "$name")"; done
+  for name in $switches; do line "$name"; reason="$reason\\n$reply"; done
 fi
 printf '{"decision":"block","reason":"%s"}\n' "$reason"
 exit 0

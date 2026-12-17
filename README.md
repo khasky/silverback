@@ -87,11 +87,11 @@ Asks you first about an edit to one of three kinds of file:
 | `memory` | `MEMORY.md`, memory directories and memory banks |
 | `git` | `.gitignore`, `.gitattributes`, `.gitmodules`, `CODEOWNERS`, `.git/`, git hook and pre-commit configs, CI workflows |
 
-It also asks about an edit whose target it cannot read, unless all three switches are off. Coverage depends on the client's edit tools and recognized paths. Shell writes and project folders such as `rules/` and `hooks/` can fall outside this hook. Keep the core approval rule in force even when no prompt appears.
+It also asks about an edit whose target it cannot read, unless all three switches are off. Coverage depends on the client's edit tools and recognized paths. The guard also covers Silverback's own rules, hooks, scripts and plugin manifests when it recognizes the plugin root. Shell writes and unrelated project folders can fall outside this hook. Keep the core approval rule in force even when no prompt appears.
 
 ### verify
 
-An edit event sets a session marker. A new prompt or a shell command with a recognized check word clears it. If the marker remains at turn end, `verify` asks once for verification or an explanation. Even `npm install jest` can clear the marker. Read the actual check result and confirm coverage before claiming success.
+An edit marks the session as needing verification. A new prompt or an explicitly successful check clears the marker. In the default mode, a failed or missing check prompts once at turn end. A recognized check without an exit status or success signal produces a notice. Installing a test runner (for example, `npm install jest`) does not count. Confirm coverage and read the result before claiming success.
 
 ### compact
 
@@ -131,6 +131,7 @@ A bare `/guard` or `/rules` passes untouched, since that name may belong to anot
 
 ## Hooks in other agents
 
+- Run `python scripts/doctor.py --client codex --installed` from the checkout to inspect the enabled version and hook trust in your current profile. The command grants no approvals.
 - Codex (codex-cli 0.177) reads the hooks from the `extensions["com.openai"]` block of the root `plugin.json` once that manifest exists. An enabled plugin can still have untrusted hooks. After an update, [review the changed hooks](https://developers.openai.com/codex/hooks/) in **Settings > Hooks** or `/hooks` in the CLI. Check the source and scripts before trusting them. A bundled script change can require review of every registration. Start a fresh session after approval to load the core. On Windows, the PowerShell guard opens a desktop dialog for a push. Review the folder and the entire command. **Yes** permits that invocation once. **No** is the default. The guard blocks the call if the dialog cannot open, the command cannot be displayed safely, or 45 seconds elapse. Force pushes remain blocked. Other Codex prompts, including pushes through the Bash hook, block the call because Codex does not honor hook requests to ask. `commit --amend` passes without a prompt and `compact` prints nothing.
 - Kimi Code has no way to ask either, so prompts block and `verify` sends a turn back through exit code 2. It loads the core from the manifest, so `rules=off` does not unload it and `rules=lite` does not shorten it. [Kimi Code allows calls on hook crashes and timeouts](https://moonshotai.github.io/kimi-code/en/customization/hooks). A guard can convert some internal errors to exit 2 only if it starts and handles the failure. The prompt event resets verification state only, so the two commands do not work there: write the lines into `~/.silverback/guard` yourself. `/reload` applies the plugin; the `tree/main` URL selects the branch, since a plain URL selects the latest release, which may predate the manifest.
 - GitHub Copilot CLI reads the root `plugin.json` (Agent Plugins 1.0) and runs `com.github.copilot/hooks/hooks.json`; a CLI without Agent Plugins support falls back to `.github/plugin/plugin.json`, which points at the same file; the scripts find the plugin through `PLUGIN_ROOT`, then `CLAUDE_PLUGIN_ROOT`. It drops a prompt hook's output, so the two commands do not work there: write the lines into `~/.silverback/guard` yourself (`verify=observe`, `rules=off`). Copilot CLI asks before a shell call itself, so there the guard runs its block list, which holds under `--allow-all-tools` too, and of its prompts only the co-author one, which Copilot's own prompt does not single out: the `push`, `delete` and `history` switches have no effect there. `attribution=off` lets an attribution trailer through.
@@ -170,7 +171,7 @@ The core points to `rules/INDEX.md`. Open only modules relevant to the task. Whe
 
 ## Benchmark
 
-On the held-out test split, with 40 trap tasks per arm, this ruleset passed 29 on `claude-haiku-4-5` (baseline 20), 37 on `claude-sonnet-5-5` (baseline 23) and 40 on `claude-opus-5-5` (baseline 35), ahead of five other plugins on every model. It also gave the shortest answers and wrote less code on open requests than the baseline, at a higher cost per task. Full tables, method and how to reproduce: [docs/benchmark.md](docs/benchmark.md).
+In the published run on the held-out test split, with 40 trap tasks per arm, this ruleset passed 29 on `claude-haiku-4-5` (baseline 20), 37 on `claude-sonnet-5-5` (baseline 23) and 40 on `claude-opus-5-5` (baseline 35), ahead of five other plugins on every model. It also gave the shortest answers and wrote less code on open requests than the baseline, at a higher cost per task. Full tables, method and how to reproduce: [docs/benchmark.md](docs/benchmark.md).
 
 ## Related
 

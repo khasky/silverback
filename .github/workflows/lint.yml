@@ -57,7 +57,7 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 
       - name: install the agent CLIs
-        run: npm install -g @anthropic-ai/claude-code@2.1.325 @openai/codex@0.169.0 @google/gemini-cli@0.45.1 @qwen-code/qwen-code@0.24.7
+        run: npm install -g @anthropic-ai/claude-code@2.1.351 @openai/codex@0.177.0 @google/gemini-cli@0.45.1 @qwen-code/qwen-code@0.24.7
 
       - name: Claude Code
         env:
@@ -67,7 +67,7 @@ jobs:
           claude plugin marketplace add ./
           claude plugin install silverback@silverback
           claude plugin list | tee list.txt
-          # 2.1.325 lists Version, Read from and Scope before Status.
+          # 2.1.351 lists Version, Read from and Scope before Status.
           grep -A5 'silverback@silverback' list.txt | grep -q 'enabled'
 
       - name: Codex
@@ -79,6 +79,9 @@ jobs:
           codex plugin add silverback@silverback
           codex plugin list | tee list.txt
           grep 'silverback@silverback' list.txt | grep -q 'installed, enabled'
+
+      - name: Check installed files and probe Claude Code and Codex hooks
+        run: python3 scripts/doctor.py
 
       - name: Gemini CLI
         env:

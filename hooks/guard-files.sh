@@ -30,6 +30,12 @@ fi
 # path of an edit tool, or every "*** Add/Update/Delete File:" and
 # "*** Move to:" line of an apply_patch, each taken in turn from the rest of the
 # payload. JSON-escaped backslashes become forward slashes.
+# Some clients serialize the arguments as a JSON string.
+nested='"toolArgs"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
+if [[ $payload =~ $nested ]]; then
+  inner=${BASH_REMATCH[1]//\\\"/\"}
+  payload+=" ${inner//\\\\/\\}"
+fi
 paths=''
 rest=$payload
 path_re='("(file_path|notebook_path|path)"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"|\*\*\* ((Add|Update|Delete) File|Move to): (([^"\\]|\\[^n])*))(.*)$'
@@ -47,9 +53,18 @@ if [ "$here" = "${BASH_SOURCE[0]}" ]; then here=.; fi
 
 # Three kinds of protected file, each with its own switch.
 # A path belongs to the first kind that matches: memory, git, agents.
-memory_files='(^|/)(MEMORY\.md|memories\.md|copilot-memories\.jsonl)$|(^|/)(memory-bank|agent-memory|agent-memory-local|team-memory)/|(^|/)\.claude/projects/[^/]+/memory/|(^|/)\.(codex|qwen)/(memories|memories_v2|projects/[^/]+/memory)/|(^|/)\.(goose|agents)/memory/|(^|/)\.serena/memories/|(^|/)(\.config/goose|\.local/share/kilo)/memory/|(^|/)\.codeium/windsurf[^/]*/memories/([^g]|g[^l])|(^|/)\.gemini/(tmp/[^/]+/memory|antigravity[^/]*/(brain|knowledge))/'
-git_files='(^|/)(\.gitignore|\.gitattributes|\.gitmodules|\.gitconfig|\.mailmap|\.git-blame-ignore-revs|CODEOWNERS|\.pre-commit-config\.ya?ml|lefthook\.ya?ml)$|(^|/)\.(git|husky|githooks)/|(^|/)\.github/workflows/'
-agents_files='(^|/)\.silverback/|(^|/)((AGENTS(\.override|\.local)?|AGENT|CLAUDE(\.local)?|GEMINI|QWEN(\.local)?|CRUSH(\.local)?|WARP|replit|copilot-instructions|global_rules)\.md)$|(^|/)(\.mcp\.json|\.claude\.json|managed-settings\.json|\.?crush\.json|\.?crushrc|opencode\.jsonc?|kilo\.jsonc?|\.aider\.conf\.yml|\.aider\.model\.[^/]+|\.goosehints|\.augment-guidelines|\.rules)$|(^|/)\.(cursorrules|windsurfrules|clinerules|roorules|kilocoderules|continuerules)(/|$)|(^|/)(\.roomodes|\.kilocodemodes)$|(^|/)\.(cursor|cursorindexing|gemini|cline|roo|kilocode|aider|devin|codeium)ignore$|(^|/)\.(claude|codex|gemini|qwen|cursor|kimi|kimi-code|devin|windsurf|agent|agents|amazonq|kiro|roo|kilo|kilocode|continue|junie|augment|trae|crush|factory|openhands|opencode|amp|cline|zed|warp|copilot)/(antigravity[^/]*/)?((settings|config)[^/]*\.(json|jsonc|toml|ya?ml)|[^/]*mcp[^/]*\.json|hook[^/]*|permissions[^/]*|trust[^/]*|cli[^/]*\.json|(default|providers|tasks)\.json|tui\.toml|(system|guidelines|playbook|project_rules|user_rules)\.md|(setup|pre-commit)\.sh|\.env$|(rules(-[^/]*)?|agents|policies|skills|commands|output-styles|workflows|steering|plugins|droids|microagents|guidelines|instructions|prompts|cli-agents|mcpServers|mcp|extensions|settings|config|data/settings)/)|(^|/)\.github/(hooks|instructions|prompts|agents|chatmodes|skills|copilot)/|(^|/)\.github/mcp\.json$|(^|/)\.vscode/mcp\.json$|(^|/)(\.config/(devin|goose|opencode|amp|crush|zed|kilo)|\.aws/amazonq|AppData/Roaming/(devin|Zed|Block/goose))/|(^|/)\.codeium/windsurf[^/]*/(mcp_config|hooks)\.json$|(^|/)Documents/Cline/(Rules|Hooks)/'
+while IFS='=' read -r key value; do
+  case $key in
+    agents|memory|git|own) printf -v "${key}_files" '%s' "${value%$'\r'}" ;;
+  esac
+done < "$here/policy.txt"
+root=${here//\\//}
+root=${root%/*}
+if [[ $root != /* && $root != ?:/* ]]; then root=$(cd "$here/.." && pwd); fi
+project=$PWD
+if [[ $OSTYPE == msys* ]]; then project=$(pwd -W); fi
+cwd_re='"cwd"[[:space:]]*:[[:space:]]*"([^"]+)"'
+if [[ $payload =~ $cwd_re ]]; then project=${BASH_REMATCH[1]//\\\\//}; fi
 
 if [ -z "$paths" ]; then
   # A payload that names a file the guard cannot read (cut off, or in a shape
@@ -69,18 +84,28 @@ else
   shopt -s nocasematch
   hit=''
   while IFS= read -r path; do
+    full=$path
+    if [[ $full != /* && $full != ?:/* ]]; then full="$project/${full#./}"; fi
+    relative=${full#"$root/"}
+    if [[ $relative != "$full" && $relative =~ $own_files ]]; then
+      path=".silverback/$relative"
+    elif [[ $full == "$project/"* && -f "$project/hooks/guard-files.sh" && -f "$project/rules/INDEX.md" ]]; then
+      relative=${full#"$project/"}
+      if [[ $relative =~ $own_files ]]; then path=".silverback/$relative"; fi
+    fi
     for kind in memory git agents; do
       pattern="${kind}_files"
       [[ $path =~ ${!pattern} ]] || continue
       switch_state "$kind"
-      if [ "$switch_value" != off ]; then hit=$path; fi
+      if [ "$switch_value" != off ]; then hit=$full; fi
       break
     done
     if [ -n "$hit" ]; then break; fi
   done <<< "$paths"
   shopt -u nocasematch
   if [ -z "$hit" ]; then exit 0; fi
-  hit=${hit//\"/}
+  hit=${hit//\\/\\\\}
+  hit=${hit//\"/\\\"}
   case $kind in
     memory) what='memory the agent keeps between sessions' ;;
     git) what='a file that controls git, its hooks or CI' ;;

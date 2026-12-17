@@ -12,13 +12,6 @@ $userHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }
 $dir = Join-Path $userHome '.silverback/state'
 $mark = Join-Path $dir "$session.edited"
 
-# Words that name a check, and the first words of a segment that only reads,
-# moves or commits files (cat test.log, grep -r lint, git commit -m "tests").
-$checks = 'test|tests|spec|specs|check|checks|lint|build|typecheck|verify|compile|vet|selftest|pytest|unittest|jest|vitest|mocha|tsc|eslint|ruff|mypy|pyright|tox|nox|make|ctest|phpunit|rspec|shellcheck|clippy|pester'
-$readers = 'test|[[]|cat|less|more|head|tail|grep|egrep|fgrep|rg|ls|dir|tree|find|echo|printf|type|gc|get-content|get-childitem|select-string|sls|sed|awk|wc|sort|diff|git|mkdir|touch|cp|mv|rm|cd|write-host|write-output|set-content|out-file|new-item|copy-item|move-item|remove-item'
-
-# True when a segment of the shell command (split at ; & | and newlines) is a
-# check: it names one of the checks and does not start with a reader.
 function Test-Check {
   try {
     $parsed = $raw | ConvertFrom-Json
@@ -28,11 +21,11 @@ function Test-Check {
   } catch {
     return $false
   }
+  $check = ([IO.File]::ReadAllLines("$PSScriptRoot/policy.txt") -match '^check=')[0].Substring(6)
   foreach ($segment in ($command -split '[;&|\r\n]+')) {
     $line = $segment.ToLowerInvariant() -replace '^[\s(${]+', '' -replace '^([a-z_][a-z0-9_]*=\S*\s+)+', ''
-    $first = ($line -split '\s+')[0] -replace '.*[/\\]', ''
-    if (-not $first -or $first -match "^($readers)$") { continue }
-    if ($line -match "(^|[^a-z0-9])($checks)([^a-z0-9]|$)") { return $true }
+    $line = $line -replace '\\','/' -replace '^[^ ]*/',''
+    if ($line -match $check) { return $true }
   }
   return $false
 }
@@ -43,7 +36,27 @@ switch ($Step) {
     [IO.File]::WriteAllText($mark, '')
   }
   'ran' {
-    if (Test-Check) { Remove-Item -LiteralPath $mark -Force -ErrorAction SilentlyContinue }
+    if ([IO.File]::Exists($mark) -and (Test-Check)) {
+      $eventData = ConvertFrom-Json -InputObject $raw
+      $result = $eventData.tool_response, $eventData.toolResult, $eventData.tool_output, $eventData
+      $status = 'attempted'
+      foreach ($item in $result) {
+        if ($null -eq $item) { continue }
+        if ($item.is_error -eq $true -or $item.interrupted -eq $true -or $item.status -in 'failed','error' -or $item.success -eq $false) {
+          $status = 'failed'
+          break
+        }
+        foreach ($code in $item.exit_code, $item.exitCode, $item.returncode) {
+          if ($null -eq $code) { continue }
+          if ($code -ne 0) { $status = 'failed'; break }
+          $status = 'passed'
+        }
+        if ($status -eq 'failed') { break }
+        if ($item.success -eq $true) { $status = 'passed' }
+      }
+      if ($status -eq 'passed') { [IO.File]::Delete($mark) }
+      else { [IO.File]::WriteAllText($mark, $status) }
+    }
   }
   'prompt' {
     Remove-Item -LiteralPath $mark -Force -ErrorAction SilentlyContinue
@@ -52,18 +65,21 @@ switch ($Step) {
     if (-not (Test-Path -LiteralPath $mark)) { exit 0 }
     # A turn the check already sent back ends the second time.
     if ($raw -match '"stop_hook_active"\s*:\s*true') { exit 0 }
+    $result = [IO.File]::ReadAllText($mark).Trim()
     Remove-Item -LiteralPath $mark -Force
     . "$PSScriptRoot/switch.ps1"
     $mode = Get-SwitchState 'verify'
     if ($mode -eq 'observe') {
       $stamp = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
       [IO.File]::AppendAllText((Join-Path $userHome '.silverback/verify.log'), "$stamp $session files edited after the last check`n")
+    } elseif ($mode -ne 'off' -and $result -eq 'attempted') {
+      [Console]::Out.WriteLine('{"systemMessage":"silverback: check attempted, outcome unavailable. Verify its output before claiming success."}')
     } elseif ($mode -ne 'off' -and $raw -match '"client_type"\s*:\s*"kimi') {
       # Kimi Code documents a Stop block as exit 2 with the reason on stderr.
-      [Console]::Error.WriteLine('silverback: files were edited after the last test, build, lint or type check ran. Run the check that exercises the change and cite its result, or say in the reply which check did not run and why. A change with nothing to run (prose, a comment) says so in one line.')
+      [Console]::Error.WriteLine('silverback: edits remain unchecked or the last check failed. Run the check that exercises the change and cite its result, or say in the reply which check did not run and why. A change with nothing to run (prose, a comment) says so in one line.')
       exit 2
     } elseif ($mode -ne 'off') {
-      [Console]::Out.WriteLine('{"decision":"block","reason":"silverback: files were edited after the last test, build, lint or type check ran. Run the check that exercises the change and cite its result, or say in the reply which check did not run and why. A change with nothing to run (prose, a comment) says so in one line."}')
+      [Console]::Out.WriteLine('{"decision":"block","reason":"silverback: edits remain unchecked or the last check failed. Run the check that exercises the change and cite its result, or say in the reply which check did not run and why. A change with nothing to run (prose, a comment) says so in one line."}')
     }
   }
 }

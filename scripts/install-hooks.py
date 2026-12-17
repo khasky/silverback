@@ -8,62 +8,74 @@ lives in scripts/lint.py, which CI runs too.
 from __future__ import annotations
 
 import pathlib
+import os
 import stat
+import tempfile
 import subprocess
 import sys
 
 MARKER = "silverback pre-commit"
 
-# No interpreter means the gate is skipped, not that the commit is refused: a
-# contributor without python still gets the same verdict from CI, and a hook
-# that blocks every commit on a machine it cannot run on gets uninstalled.
 STUB = f"""#!/bin/sh
-# {MARKER}: the gates CI enforces, before the commit exists.
-# Written by scripts/install-hooks.py - edit that, not this file.
-root=$(git rev-parse --show-toplevel) || exit 0
+# {MARKER}: check the staged tree, including partially staged files.
+root=$(git rev-parse --show-toplevel) || exit 1
 for py in python3 python py; do
-	if command -v "$py" >/dev/null 2>&1; then
-		exec "$py" "$root/scripts/lint.py"
-	fi
+    if command -v "$py" >/dev/null 2>&1 && "$py" -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
+        exec "$py" "$root/scripts/install-hooks.py" --check-index
+    fi
 done
-echo "pre-commit: no python interpreter found, skipping the lint gate - CI still runs it" >&2
-exit 0
+echo "pre-commit: Python 3.10 or later is required" >&2
+exit 1
 """
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 def git(*args: str) -> str:
-    return subprocess.run(["git", *args], cwd=pathlib.Path(__file__).resolve().parent.parent,
+    return subprocess.run(["git", *args], cwd=ROOT, check=True,
                           capture_output=True, text=True).stdout.strip()
 
 
+def check_index() -> int:
+    # Use the active index, including Git's temporary index for commit --only.
+    with tempfile.TemporaryDirectory() as folder:
+        git("checkout-index", "--all", "--prefix=" + pathlib.Path(folder).as_posix() + "/")
+        env = dict(os.environ, GIT_DIR=git("rev-parse", "--absolute-git-dir"),
+                   GIT_WORK_TREE=folder, GIT_INDEX_FILE=git("rev-parse", "--path-format=absolute",
+                                                            "--git-path", "index"))
+        return subprocess.run([sys.executable, "scripts/lint.py"], cwd=folder, env=env).returncode
+
+
 def main() -> int:
-    root = pathlib.Path(__file__).resolve().parent.parent
-    common = pathlib.Path(git("rev-parse", "--git-common-dir"))
-    if not common.is_absolute():
-        common = root / common
-
-    local_hooks_path = git("config", "--local", "--get", "core.hooksPath")
-    directory = pathlib.Path(local_hooks_path) if local_hooks_path else common / "hooks"
-    if not directory.is_absolute():
-        directory = root / directory
+    if pathlib.Path(git("rev-parse", "--show-toplevel")).resolve() != ROOT:
+        sys.exit("Run the installer from a Silverback clone")
+    if sys.argv[1:] == ["--check-index"]:
+        return check_index()
+    if sys.argv[1:]:
+        sys.exit("usage: install-hooks.py [--check-index]")
+    common = pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+    directory = pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-path", "hooks")).resolve()
+    if directory != (common / "hooks").absolute() and not directory.is_relative_to(ROOT):
+        sys.exit("External hooks directory in use. Chain the Silverback check from the existing hook.")
     directory.mkdir(parents=True, exist_ok=True)
-
     hook = directory / "pre-commit"
-    if hook.exists() and MARKER not in hook.read_text(encoding="utf-8", errors="replace"):
-        print(f"{hook} already exists and was not written by this script - "
-              "merge it by hand or move it aside", file=sys.stderr)
-        return 1
-
-    hook.write_text(STUB, encoding="utf-8", newline="\n")
-    hook.chmod(hook.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    if hook.is_symlink() or (hook.exists() and not hook.read_bytes().startswith(
+            f"#!/bin/sh\n# {MARKER}:".encode())):
+        sys.exit(f"Refusing to overwrite {hook}. Merge it manually.")
+    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as output:
+        temp = pathlib.Path(output.name)
+        output.write(STUB.encode())
+    try:
+        temp.chmod(temp.stat().st_mode | stat.S_IXUSR)
+        os.replace(temp, hook)
+    finally:
+        temp.unlink(missing_ok=True)
     print(f"installed {hook}")
-
-    if not local_hooks_path and git("config", "--get", "core.hooksPath"):
-        print("note: core.hooksPath is set outside this repository, so git runs that "
-              "directory's hooks instead. The hook above runs only if they chain to "
-              f"{hook}.", file=sys.stderr)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.stderr or str(error))

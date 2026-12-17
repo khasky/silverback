@@ -15,7 +15,7 @@ switch_state rules
 if [ "$switch_value" = off ]; then exit 0; fi
 lite=0
 if [ "$switch_value" = lite ]; then lite=1; fi
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 PART_LIMIT=7000
 
 awk -v want="$part" -v limit="$PART_LIMIT" -v lite="$lite" '

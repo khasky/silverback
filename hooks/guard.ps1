@@ -135,8 +135,10 @@ $blockRules = @(
      Message = 'touching the guard switch file. Only the user changes it, with /silverback:guard or /silverback:rules.' }
 )
 
+$search = ([IO.File]::ReadAllLines("$PSScriptRoot/policy.txt") -match '^search=')[0].Substring(7)
 $issues = @()
 foreach ($rule in $blockRules) {
+  if ($rule.Pattern -match '^(\(drop|delete)' -and $command -match $search) { continue }
   if ((Test-Command $rule.Pattern) -and (-not $rule.Unless -or -not (Test-Command $rule.Unless))) {
     $issues += $rule.Message
   }

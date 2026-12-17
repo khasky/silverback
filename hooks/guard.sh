@@ -170,8 +170,17 @@ block_rules=(
   'touching the guard switch file. Only the user changes it, with /silverback:guard or /silverback:rules.'
 )
 
+# A literal search is data. Keep checking compound commands and substitutions.
+here=${BASH_SOURCE[0]%[/\\]*}
+if [ "$here" = "${BASH_SOURCE[0]}" ]; then here=.; fi
+while IFS='=' read -r key value; do
+  if [ "$key" = search ]; then search=${value%$'\r'}; fi
+done < "$here/policy.txt"
 issues=()
 for ((i = 0; i < ${#block_rules[@]}; i += 3)); do
+  case ${block_rules[i]} in
+    "(drop"*|"delete["*) if matches "$search"; then continue; fi ;;
+  esac
   if matches "${block_rules[i]}" && { [ -z "${block_rules[i + 1]}" ] || ! matches "${block_rules[i + 1]}"; }; then
     issues+=("${block_rules[i + 2]}")
   fi
@@ -236,8 +245,6 @@ ask_rules=(
   'this deletes a branch whether or not it was merged. Approve only if you asked for it.'
   'history'
 )
-here=${BASH_SOURCE[0]%[/\\]*}
-if [ "$here" = "${BASH_SOURCE[0]}" ]; then here=.; fi
 . "$here/switch.sh"
 for ((i = 0; i < ${#ask_rules[@]}; i += 5)); do
   switch="${ask_rules[i + 4]}"

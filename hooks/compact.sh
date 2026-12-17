@@ -3,7 +3,7 @@
 # instructions for it. Codex (the payload carries a turn_id) takes no plain
 # text from this event, so there it prints nothing.
 set -euo pipefail
-payload=$(cat)
+IFS= read -r -d '' payload || true
 if printf '%s' "$payload" | grep -q '"turn_id"[[:space:]]*:'; then exit 0; fi
 # /silverback:rules off writes rules=off to the switch file: no ruleset then.
 . "$(dirname "${BASH_SOURCE[0]}")/switch.sh"

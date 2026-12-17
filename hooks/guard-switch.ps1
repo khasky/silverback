@@ -18,12 +18,13 @@ $prompt = $prompt -replace '[\r\n\t]', ' '
 
 # Typed as text the command arrives as is; an interactive session can wrap it
 # as <command-name>/silverback:guard</command-name><command-args>push off</command-args>.
-$envelope = '<command-name>\s*/silverback:(guard|rules)\s*</command-name>'
+$envelope = '^\s*(?:<command-message>silverback:(guard|rules)</command-message>\s*)?<command-name>\s*/silverback:(guard|rules)\s*</command-name>\s*(?:<command-args>([^<]*)</command-args>)?\s*$'
 $literal = '^\s*/silverback:(guard|rules)(\s+(.*))?$'
 $argText = ''
 if ($prompt -cmatch $envelope) {
-  $command = $Matches[1]
-  if ($prompt -cmatch '<command-args>([^<]*)</command-args>') { $argText = $Matches[1] }
+  $command = $Matches[2]
+  if ($Matches[1] -and $Matches[1] -cne $command) { exit 0 }
+  $argText = [string]$Matches[3]
 } elseif ($prompt -cmatch $literal) {
   $command = $Matches[1]
   $argText = [string]$Matches[3]
@@ -75,12 +76,27 @@ if ($name) {
     $title += " $(Get-Label $name) is already $value."
   } else {
     $null = New-Item -ItemType Directory -Force -Path (Split-Path $switchFile)
-    $lines = @()
-    if (Test-Path -LiteralPath $switchFile) { $lines = @(Get-Content -LiteralPath $switchFile | Where-Object { $_ -notlike "$name=*" }) }
-    # Written even when on: the line outranks the plugin option.
-    $lines += "$name=$value"
-    [IO.File]::WriteAllText("$switchFile.tmp", (($lines | ForEach-Object { "$_`n" }) -join ''))
-    Move-Item -Force -LiteralPath "$switchFile.tmp" -Destination $switchFile
+    $lock = "$switchFile.lock"
+    try {
+      $null = New-Item -ItemType Directory -Path $lock -ErrorAction Stop
+    } catch {
+      [Console]::Error.WriteLine('silverback: switch file busy. Check its lock before retrying.')
+      exit 2
+    }
+    $temp = Join-Path $lock 'new'
+    try {
+      $lines = @()
+      if ([IO.File]::Exists($switchFile)) {
+        $lines = @([IO.File]::ReadAllLines($switchFile) | Where-Object { $_ -notlike "$name=*" })
+      }
+      [IO.File]::WriteAllLines($temp, [string[]]($lines + "$name=$value"))
+      if ([IO.File]::Exists($switchFile)) { [IO.File]::Replace($temp, $switchFile, (Join-Path $lock 'old')) }
+      else { [IO.File]::Move($temp, $switchFile) }
+    } finally {
+      [IO.File]::Delete((Join-Path $lock 'old'))
+      [IO.File]::Delete($temp)
+      [IO.Directory]::Delete($lock)
+    }
     $title += " $(Get-Label $name) turned $value."
   }
 } elseif ($words.Count -ne 0) {
