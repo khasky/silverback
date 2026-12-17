@@ -16,7 +16,7 @@ Read this when writing or editing a shell script — bash/sh or PowerShell — a
 - Run ShellCheck where available on supported shell dialects. Fix findings at the source and report disputed checks under core Boundaries.
 - A script that mutates shared state is idempotent on re-run (guard completed steps), and grows a `--dry-run` flag once it deletes or provisions; the core Boundaries ask-first rule for destructive commands applies to scripts the same as to typed commands.
 - A script runs where nobody answers a prompt: every command in it gets its non-interactive flag, and a command that still prompts fails the script. Repeated from the core Scope rule because a prompt in CI hangs until the job timeout instead of failing.
-- A script whose output a later step reads or diffs produces the same bytes on unchanged input: sorted ordering, no timestamps or absolute paths (`rules/api-contracts.md` for generated code).
+- A script whose output a later step reads or diffs produces the same bytes on unchanged input: sorted ordering, no timestamps or absolute paths (`rules/public-api-design.md` for generated code).
 - Use a strict mode supported by the target PowerShell versions, stop on cmdlet errors and check `$LASTEXITCODE` immediately after native commands. Test failure paths on each supported shell.
 - PowerShell scripts use full cmdlet names (no `ls`/`%`/`?` aliases) and a typed `param()` block over positional `$args`; destructive cmdlets get `-Confirm:$false` only when the script has already obtained its confirmation.
 - No credentials inline — reference `$env:`/a secret manager (core Security rule); generated scripts get the same review and verification gate as any other code.

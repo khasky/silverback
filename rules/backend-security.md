@@ -5,7 +5,7 @@ trigger: model_decision
 
 # Backend and API security
 
-Read this when writing or reviewing server-side code (HTTP APIs, auth, database access) or the trust boundary between a server and the clients it ships. Scheduled and background jobs: `rules/jobs.md`.
+Read this when writing or reviewing server-side code (HTTP APIs, auth, database access) or the trust boundary between a server and the clients it ships. Scheduled and background jobs: `rules/messaging.md`.
 
 - Error responses: never send `err.message`, stack traces, or internal details to the client (information disclosure) — log them server-side, return a generic message (with a correlation ID if the stack has one).
 - One global error handler maps domain errors to statuses — services never speak HTTP codes. Stable error JSON (`code`, `message`, `request_id`); pick 400 vs 422 once per API.

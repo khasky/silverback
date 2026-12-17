@@ -13,9 +13,8 @@ Read this when a fix has failed twice, the same error keeps returning, a debuggi
 - For a regression with a known-good revision, consider automated bisection in an authorized isolated checkout with a deterministic reproducer. Protect the user's working tree.
 - Before the fix, search history for the symptom (`git log -S<symbol>`, `git log --grep=<error>`): an earlier fix of the same symptom, a reverted one above all, says what was already tried and why it failed.
 - Search for an error by its exact text, without your suspected cause appended: "<error> <my theory>" returns the threads where that theory was the answer and hides the ones where it was not.
-- Escalation ladder: 2nd failure → change methodology, not parameters; a third different fix rejected by the same check → stop and report the attempts, the check's output, the hypotheses still open and the design question the failures point at. This is the core's blocker you cannot clear: a fourth guess costs more than the user's answer, and a change of design is their choice.
-- In an unattended run the third rejection ends that item, not the run: it is recorded as blocked and the run takes the next one (`rules/long-running-agents.md`).
-- "Tried everything" requires listing the attempts; fewer than 3 distinct approaches = not exhausted.
+- Repeated failures call for a different diagnostic method. Stop when the next step requires authorization, unavailable evidence or a material design decision. Report what each attempt ruled out.
+- For unattended work, record the blocker, preserve the remaining budget and continue independent tasks.
 - Use available tools instead of asking the user to debug manually; no "environment issue" claims without evidence.
 - A fix that can't explain the original symptom is a coincidence, not a fix: state the mechanism ("X returned null because Y") before claiming resolution.
 - A failing test is a report about the test as much as about the code: before editing the implementation, check the fixture, the environment it needs and the assumption the assertion encodes (`rules/testing.md`). The probe that settles it prints the real state — the final URL, the computed value, the response headers — rather than asserting what you expect to see.

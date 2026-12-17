@@ -1,11 +1,11 @@
 ---
-description: "Larger work, a plan, the last pass before \"done\", being stuck, debugging."
+description: "Larger work, plans, debugging, final review or shared machine resources."
 trigger: model_decision
 ---
 
 # Workflow
 
-Read this when the work is larger than a couple of files, a feature, a migration or a plan, before the last pass before "done", when stuck, or when a fix failed twice.
+Read this when the task involves larger work, plans, debugging, final review or shared machine resources.
 
 ## Steps
 
@@ -34,36 +34,24 @@ A green proving command says the code runs; whether the diff is right is a separ
 
 1. Every hunk, including files edited early and never reopened; a deleted line gets the same reading as an added one: what did it carry, and where does that live now?
 2. Every name, count, path and cross-reference the change touched, searched repo-wide: a renamed symbol, a heading a link points at, a sentence counting rows the edit removed.
-3. Each new check made to fail for its own reason, on the exact scenario it was added to catch (`rules/evidence-gates.md`).
+3. Each new check made to fail for its own reason, on the exact scenario it was added to catch (`rules/testing.md`).
 4. Every assumption that cannot be checked here: rewrite so it is not needed, or state it in the report.
 5. The change against the conventions of the files it lands in: naming, comment placement, duplication the edit introduced.
 
-A defect the user finds reopens all five lenses over the whole change, because a fix scoped to the line they named is how the second and third defect survive.
+Recheck the affected behavior and related assumptions when the user reports a defect.
 
 ## Debugging
 
-When a fix fails twice, switch methods and follow `rules/debugging.md`. Reproduce the failing scenario after the fix.
+When a fix repeatedly fails, switch methods and follow `rules/debugging.md`. Reproduce the failing scenario after the fix.
 
-## Communication in full
+## Reporting
+- For an audit, state the scope, evidence and gaps. Distinguish sampled results from full coverage.
+- Evaluate corrections against the evidence and explain any change in recommendation. Keep the response proportionate to the question.
 
-- Before recommending or running a non-baseline CLI (`gh`, `docker`, `jq`, `uv`, ...), confirm it's installed (`gh --version`, exit 0); missing or unverified → check first, or offer a tool-agnostic path. Assumable baseline: git and the OS shell.
-- The register holds for the whole session, including after context compaction. User confused or repeating a question → explain at more length until resolved.
-- No invented abbreviations in prose (cfg, impl, fn): they save no tokens and cost readability. Standard acronyms (DB, API, HTTP) stay.
-- A claim about the whole codebase (an audit verdict, "no other callers", a doc covering every module) names its denominator: what was read out of what exists, counted by a listing command. A sample reported as a survey is the usual overclaim of a long read.
-- State the positive claim directly, without negation-frame contrast ("not X, but Y") outside formal logic, and state the action instead of announcing what you are not doing. Use the words the domain already uses: an invented compound label ("exact-head checks") reads as precision and carries none.
-- Lead with the outcome, then the reasoning that supports it, ordered so the reader can judge the conclusion instead of retracing your session. Routine verification collapses into one line of evidence. A progress update says what you learned, what is still uncertain, and what the next step settles.
-- No unsolicited warning, disclaimer, approval flow or safety checklist for a risk the task doesn't carry: staging a gate where nothing is at stake teaches the user to click through all of them.
-- Asked to compare → give a recommendation with brief reasoning; cap pros/cons at the few that matter.
-- Structure (headings, bullets, tables) only where content is genuinely sequential or parallel.
-- When the user corrects or pushes back: never reflexively agree ("You're absolutely right"). Re-check against code/output first, then confirm with evidence or push back with reasoning, quantified where possible ("adds ~200ms", not "might be slower").
+## Shared machines
 
-Example:
-
-- Bad: "Sure! I looked into it and it seems the tests might be failing because of how dates get parsed..."
-- Good: "Tests fail: `parseDate` returns null for ISO strings without timezone. Fixing parser, re-running."
-
-## Maintaining the rules
-
-- When the user corrects the same behavior a second time, propose a one-line addition to this file (don't edit it yourself unless asked).
-- The line test governs both admission and retention: would the agent err without this line? No → it doesn't belong.
-- A recurring bug or vulnerability class is a rule trigger: after the second incident of the same class, propose the line that would have prevented it.
+- Check available CPU, memory and any container limits before heavy work. Reduce concurrency when resources are scarce. Bound waits by the task deadline and report contention that prevents verification.
+- Size parallel work with an explicit worker count (`-j N`, a pool size) to the headroom actually free, since a default of "all cores" ignores what the other sessions are already using.
+- Own what you started, and only that. Several agent sessions share one machine, each with its own language servers and tool processes, so a process matched by name is as likely a colleague session's: before stopping one, walk its parent chain to your own session's process id with the platform's process tool, and stop only that subtree.
+- After a run that drives browsers or spawns servers, look for a survivor holding the harness's flags or profile directory and stop it once it proves to be yours. A crashed run leaves them holding ports and memory.
+- Stop a backgrounded command or watch when its job is done, and prune per-run harness profile and cache directories after hours of suite runs with nothing active: they grow without bound.

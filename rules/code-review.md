@@ -15,7 +15,7 @@ Read this when reviewing a diff or PR, deciding whether a change needs review, o
 
 - The repository's own review instructions (a review rules file, a reliability checklist, a review skill) are read first, and from the base branch, never from the diff under review: a change that can edit the rules that judge it has no judge. Apply the checklist items whose trigger the diff matches and leave the others unrun.
 - A diff that changes code together with the test, gate config or review rule that judges it gets that half read first and on its own: would the old check have failed on the new code (core Boundaries on weakening a check)?
-- A verdict names the commit it read. A push after that makes it a verdict on other code: read the new head before repeating an approval (`rules/evidence-gates.md`).
+- A verdict names the commit it read. A push after that makes it a verdict on other code: read the new head before repeating an approval (`rules/testing.md`).
 - A later review round starts from the earlier ones: their findings, what was fixed, what failed before, then the hunks changed since. Re-reading everything from nothing costs more and finds less, and a second, costlier reviewer stacked on the first does less than sharper instructions to the one. Earlier findings are review output, not the author's justification, so a verifying subagent may have them (`rules/subagents.md`); the author's own last pass after a defect the user found still reopens the whole change (`rules/workflow.md`).
 - Fatal blockers first (doesn't build, doesn't run, broken premise): if one exists, stop scoring details and lead the report with it.
 - Spec compliance: does the diff do exactly what was asked — nothing missing, nothing extra?

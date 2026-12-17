@@ -1,11 +1,11 @@
 ---
-description: "CI workflows and release automation."
+description: "CI workflows, release automation and local Git hooks."
 trigger: model_decision
 ---
 
 # CI/CD pipeline security
 
-Read this when writing or changing CI workflows, release automation, or anything that runs with repository credentials — on any CI platform.
+Read this when the task involves CI workflows, release automation and local Git hooks.
 
 - Pin every third-party pipeline component — actions, orbs, included templates — to an immutable revision (a full commit SHA), never a tag or branch: a tag is mutable and repointing it is the documented supply-chain vector. Keep the human-readable version in a trailing comment and let the update bot bump both.
 - A workflow that runs with repository secrets and write scope against input from an untrusted fork never checks out or executes the fork's code — that combination is what a poisoned pipeline execution attack exploits. A fork contribution that genuinely needs a secret goes through a gated environment with a required reviewer.
@@ -27,5 +27,19 @@ Read this when writing or changing CI workflows, release automation, or anything
 - Agent output is untrusted code: never pipe it into `eval`, a shell, or an auto-merged commit. It gets the same review gate as PR-head code before anything executes it with repository credentials.
 - Scope what the agent may run: no wildcard tool allowlists, no full-access or auto-approve sandbox flags in CI. Allowlist argument shapes, not bare tool names — `echo $(env)` exfiltrates through an allowed `echo`.
 - Sandbox and permission weaknesses do not exploit themselves, they amplify: a permissive agent config turns an otherwise-contained prompt injection into repository write access, so rate the two findings together, not separately.
-- The gates that block a merge run in CI, not only in a git hook — hooks are bypassable by design (`rules/git-hooks.md`).
+- The gates that block a merge run in CI, not only in a git hook — hooks are bypassable by design.
 - The pipeline's credentials also sit on developer machines, where none of the above protects them: a laptop that can deploy needs full-disk encryption and a screen lock, and its tokens belong in the OS keychain or a credential helper rather than a plaintext `.npmrc`, `.netrc`, `.env`, or shell history. Prefer a short-lived login (`gh auth login`, `aws sso login`) over a long-lived token pasted into a dotfile — the long-lived one outlives the laptop.
+
+## Local Git checks
+
+- Pre-commit runs on staged files only, not the whole repo — fast enough that nobody is tempted by `--no-verify`. Whole-repo lint/typecheck/test belongs in CI, not the commit hook.
+- Document hook installation in the trusted setup path. Review executable changes before enabling hooks in a new clone.
+- Check staged content and preserve partial staging. Prefer check-only formatting. Never restage an entire working file over a partially staged change.
+- A `commit-msg` hook validates the message against the repo's convention (`commitlint` for Conventional Commits) — `rules/commit-messages.md` states the format, and the hook is where it stops being advisory.
+- Secret scanning runs in the hook as well as in CI (`gitleaks git --pre-commit --staged`, `detect-secrets`): once a key reaches a pushed commit the remedy is rotation, not a revert.
+- Verify scanner commands and staged-file support against the installed version. Exercise the hook with a synthetic fixture.
+- The hook is blind to `.gitignore`d paths: it scans the staged set, and a secret written to an ignored path (`secrets/`, `*.local`, `.env`) is never staged, so no hook and no working-tree scan ever sees it. A clean hook run proves the staged set is clean, nothing more.
+- Give the hook a time budget and hold it — a pre-commit over a couple of seconds trains everyone to reach for `--no-verify`. Anything slower moves to pre-push or CI.
+- Keep hooks deterministic and side-effect-free — no network calls, no writes outside the staged files; a flaky hook trains developers to bypass it.
+- CI re-runs the same gates: hooks are a fast local shortcut, never the source of truth, since `--no-verify` and clients that bypass the hook manager skip them.
+- Never weaken a shared hook to fix a local-only problem (core Boundaries rule) — fix your environment instead.

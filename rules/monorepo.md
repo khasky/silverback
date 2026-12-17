@@ -17,4 +17,4 @@ Read this when working in a repository that holds several packages, modules or s
 - Share a lockfile within a workspace resolved as a unit. Keep separate locks for independent package managers or deployment roots (`rules/dependencies.md`).
 - An import that resolves is not proof the package declares it: a package manager that hoists transitive dependencies into a shared tree makes an undeclared import work until an unrelated version bump removes the hoisted copy. Check the importing package's own manifest.
 - Dependencies point one way: applications depend on packages, never the reverse, or the package can no longer be reused outside this one app.
-- A package meant for more than one environment (browser, server, mobile, CLI) takes an environment-specific capability through an interface the consuming application implements, instead of importing it (`rules/design-patterns.md`).
+- A package meant for more than one environment (browser, server, mobile, CLI) takes an environment-specific capability through an interface the consuming application implements, instead of importing it (`rules/refactoring.md`).

@@ -20,7 +20,7 @@ Read this when the agent works unattended across many iterations: a loop, a sche
 - Snapshot the state file before the iteration and restore it when the iteration fails hard, so a crash cannot leave a half-written baton for the next one to build on.
 - Record a timeout as an interrupted attempt. Verify durable effects and reconcile pending operations before resuming. A changed state file alone proves no progress.
 - Separate quota exhaustion from agent errors. Bound waits by the remaining budget and deadline. Stop on exhausted credit or a persistent rate limit.
-- A check that rejected three different fixes ends that item (`rules/debugging.md`): record it as blocked, with the attempts and the check's output, and take the next item. This count is per item and separate from the failure counter below; nobody is there to answer, and a loop that keeps guessing spends its budget on one failure.
+- Bound attempts per item by time, cost and observable progress. Record unresolved failures with evidence before moving to independent work.
 - Stop after a fixed number of consecutive failures (5 is a workable default) and cool down before resuming, instead of retrying at full speed against a condition that is not going to change this second.
 - The same next action two iterations running is a stall, not an error: change direction, narrow the scope, or ship what exists. Repeated from the When-stuck rule of `rules/workflow.md` because a loop can stall without ever producing an error.
 - Record verified progress or a specific blocker each iteration. Never create commits, deploy or change files solely to demonstrate activity.
