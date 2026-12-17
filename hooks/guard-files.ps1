@@ -35,8 +35,15 @@ foreach ($line in [IO.File]::ReadAllLines("$PSScriptRoot/policy.txt")) {
   if ($key -in 'memory','git','agents') { $kinds[$key] = $value }
   if ($key -eq 'own') { $own = $value }
 }
-$root = (Split-Path $PSScriptRoot) -replace '\\','/'
-$project = if ($parsed.cwd) { $parsed.cwd -replace '\\','/' } else { $PWD.Path -replace '\\','/' }
+function Get-GuardPath([string]$Value) {
+  # Windows may expand the script root but leave an 8.3 alias in the edit payload.
+  if ($env:OS -eq 'Windows_NT' -and $Value -match '^[A-Za-z]:[\\/]' -and $Value -match '~\d') {
+    $Value = [IO.Path]::GetFullPath($Value)
+  }
+  return $Value -replace '\\','/'
+}
+$root = Get-GuardPath (Split-Path $PSScriptRoot)
+$project = if ($parsed.cwd) { Get-GuardPath $parsed.cwd } else { Get-GuardPath $PWD.Path }
 if ($paths.Count -eq 0) {
   # A payload that names a file the guard cannot read (cut off, or in a shape
   # it does not parse) goes to the user rather than through unchecked.
@@ -48,7 +55,7 @@ if ($paths.Count -eq 0) {
 } else {
   $hit = $null
   foreach ($path in $paths) {
-    $full = if ($path -match '^(/|.:/)') { $path } else { "$project/" + ($path -replace '^\./','') }
+    $full = if ($path -match '^(/|.:/)') { Get-GuardPath $path } else { "$project/" + ($path -replace '^\./','') }
     $target = $path
     foreach ($base in @($root, $project)) {
       if ($full.StartsWith("$base/", [StringComparison]::OrdinalIgnoreCase) -and

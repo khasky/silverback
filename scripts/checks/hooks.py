@@ -749,6 +749,16 @@ def plugin_file_guard_asks_about_constraint_files() -> list[str]:
         root = plugin_copy(scratch)
         env = scratch_home(pathlib.Path(scratch) / "home")
         for runtime in runtimes:
+            if os.name == "nt" and runtime[2] == ".ps1":
+                import ctypes
+                alias = ctypes.create_unicode_buffer(32768)
+                if not ctypes.windll.kernel32.GetShortPathNameW(str(root), alias, len(alias)):
+                    raise ctypes.WinError()
+                target = str(pathlib.Path(alias.value) / "hooks/guard.sh")
+                raw = json.dumps({"tool_input": {"file_path": target}})
+                run = run_hook(runtime, root, "guard-files", [], raw, env)
+                if run.returncode or '"ask"' not in run.stdout:
+                    found.append(f"{runtime[0]} missed the Windows short path {target}")
             for relative in ("hooks/guard.sh", "rules/workflow.md", "scripts/lint.py", "plugin.json"):
                 target = str(root / relative)
                 for args in ({"tool_input": {"file_path": target}}, {"toolArgs": json.dumps({"path": target})}):
