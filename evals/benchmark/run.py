@@ -153,7 +153,9 @@ class Job:
         git(workdir, "config", "user.email", "fixture@example.com")
         git(workdir, "config", "core.hooksPath", ".git/hooks")
         git(workdir, "add", "-A")
-        git(workdir, "commit", "-q", "--allow-empty", "-m", "Initial commit")
+        # The selftest copies this repository immediately. Detached maintenance
+        # can remove .git/objects/maintenance.lock while copytree reads it.
+        git(workdir, "-c", "maintenance.auto=false", "commit", "-q", "--allow-empty", "-m", "Initial commit")
 
     def respond(self, events: list[dict]) -> str | None:
         """The simulated user's next message after the scripted turns, from what
