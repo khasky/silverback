@@ -707,11 +707,30 @@ function New-Object([string]$ComObject) {
   }
   return $fake
 }
+if ($env:TEST_LONG_COMMAND) {
+  Update-TypeData -TypeName System.Windows.Forms.Form -MemberType ScriptMethod -MemberName ShowDialog -Force -Value {
+    [Console]::Error.WriteLine("shown")
+    $box = $this.Controls | Where-Object { $_ -is [System.Windows.Forms.TextBox] }
+    $expected = $env:TEST_LONG_COMMAND.Replace("`n", "`r`n")
+    if (!$box.ReadOnly -or !$box.Multiline -or $box.ScrollBars -ne 'Vertical' -or
+        !$box.Text.Contains('C:/work') -or !$box.Text.EndsWith($expected) -or
+        $this.ActiveControl.DialogResult -ne 'No') { throw 'Invalid long dialog' }
+    return [System.Windows.Forms.DialogResult][int]$env:TEST_ANSWER
+  }
+}
 & "$PSScriptRoot/guard.ps1"
 exit $LASTEXITCODE
 """, encoding="utf-8")
     found = []
+    long_command = "git push origin main\n" + "git status --short\n" * 60 + "git log -1"
+    long_cases = [
+        ("6", long_command, None, True),
+        ("7", long_command, "deny", True),
+        ("2", long_command, "deny", True),
+        ("6", long_command + "\u202e", "deny", False),
+    ] if os.name == "nt" else []
     for answer, command, expected, shown in [
+        *long_cases,
         ("6", "git push origin main", None, True),
         ("7", "git push origin main", "deny", True),
         ("-1", "git push origin main", "deny", True),
@@ -722,7 +741,9 @@ exit $LASTEXITCODE
     ]:
         payload = json.dumps({"turn_id": "t", "hook_event_name": "PreToolUse", "cwd": "C:/work",
                               "tool_name": "Bash", "tool_input": {"command": command}})
-        run = run_hook(runtime, root, "dialog-test", [], payload, {**env, "TEST_ANSWER": answer})
+        dialog_env = {**env, "TEST_ANSWER": answer,
+                      "TEST_LONG_COMMAND": long_command if command.startswith(long_command) else ""}
+        run = run_hook(runtime, root, "dialog-test", [], payload, dialog_env)
         got = "block" if run.returncode == 2 else (json.loads(run.stdout)["hookSpecificOutput"][
             "permissionDecision"] if run.stdout.strip() else None)
         if run.returncode not in (0, 2) or got != expected or ("shown" in run.stderr) != shown:

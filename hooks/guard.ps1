@@ -205,15 +205,63 @@ foreach ($rule in $askRules) {
     exit 0
   }
 }
+function Confirm-LongPush([string]$text) {
+  Add-Type -AssemblyName System.Windows.Forms
+  $form = [System.Windows.Forms.Form]::new()
+  $timer = [System.Windows.Forms.Timer]::new()
+  try {
+    $form.Text = 'Silverback - Git push'
+    $form.StartPosition = 'CenterScreen'
+    $form.TopMost = $true
+    $form.ClientSize = [System.Drawing.Size]::new(720, 450)
+    $box = [System.Windows.Forms.TextBox]::new()
+    $box.Multiline = $true
+    $box.ReadOnly = $true
+    $box.ScrollBars = 'Vertical'
+    $box.Dock = 'Fill'
+    $text = $text -replace "\r\n?|\n", "`r`n"
+    $box.Text = $text
+    $form.Controls.Add($box)
+
+    $buttons = [System.Windows.Forms.FlowLayoutPanel]::new()
+    $buttons.Dock = 'Bottom'
+    $buttons.FlowDirection = 'RightToLeft'
+    $buttons.AutoSize = $true
+    $form.Controls.Add($buttons)
+    foreach ($label in 'Yes', 'No') {
+      $button = [System.Windows.Forms.Button]::new()
+      $button.Text = $label
+      $button.DialogResult = $label
+      $buttons.Controls.Add($button)
+    }
+    $no = $buttons.Controls[1]
+    $form.CancelButton = $no
+    $form.ActiveControl = $no
+    $timer.Interval = 45000
+    $timer.Add_Tick({ $form.Close() })
+    if ($box.Text -cne $text) { return $false }
+    $elapsed = [System.Diagnostics.Stopwatch]::StartNew()
+    $timer.Start()
+    return $form.ShowDialog() -eq [System.Windows.Forms.DialogResult]::Yes -and $elapsed.ElapsedMilliseconds -lt $timer.Interval
+  } finally {
+    $timer.Dispose()
+    $form.Dispose()
+  }
+}
+
 if ($pendingPush) {
   try {
     $text = "Allow this entire command once? (45 seconds)`n`nFolder: $($parsed.cwd)`n`n$($toolInput.command)"
     if ($parsed.hook_event_name -eq 'PreToolUse' -and $parsed.cwd -and
-        $text.Length -le 900 -and $text -notmatch '[\x00-\x08\x0b\x0c\x0e-\x1f\p{Cf}]') {
-      # Yes/No, warning icon, No selected, foreground. Only IDYES permits this call.
-      $shell = New-Object -ComObject WScript.Shell
-      $answer = $shell.Popup($text, 45, 'Silverback - Git push', (4 -bor 48 -bor 256 -bor 65536))
-      if ($answer -eq 6) { exit 0 }
+        $text -notmatch '[\x00-\x08\x0b\x0c\x0e-\x1f\p{Cf}]') {
+      if ($text.Length -gt 900) {
+        if (Confirm-LongPush $text) { exit 0 }
+      } else {
+        # Yes/No, warning icon, No selected, foreground. Only IDYES permits this call.
+        $shell = New-Object -ComObject WScript.Shell
+        $answer = $shell.Popup($text, 45, 'Silverback - Git push', (4 -bor 48 -bor 256 -bor 65536))
+        if ($answer -eq 6) { exit 0 }
+      }
     }
   } catch {
     # No desktop, unavailable COM or a failed dialog must leave the push blocked.
