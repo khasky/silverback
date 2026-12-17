@@ -4,4 +4,4 @@ argument-hint: "[on|lite|off]"
 disable-model-invocation: true
 ---
 
-The silverback guard-switch hook answers only the full /silverback:rules and did not handle this command, so no switch changed. Tell the user that in one line, with the full command to type. Do not create, edit or delete the switch file yourself.
+If this command reaches the model, the switch change is unconfirmed. Give the full /silverback:rules [on|lite|off] syntax and suggest checking hook trust and client support. Never edit the switch file yourself.

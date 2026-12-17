@@ -1,7 +1,7 @@
 ---
-description: Turn the guard's prompts before git push or a recursive delete off or on
-argument-hint: "[push|delete|history|agents|memory|git|attribution] [on|off]"
+description: Inspect guard switches or change approval prompts, attribution and verification
+argument-hint: "[push|delete|history|agents|memory|git|attribution] [on|off] or verify [on|observe|off]"
 disable-model-invocation: true
 ---
 
-The silverback guard-switch hook answers only the full /silverback:guard and did not handle this command, so no switch changed. Tell the user that in one line, with the full command to type. Do not create, edit or delete the switch file yourself.
+If this command reaches the model, the switch change is unconfirmed. Give the full /silverback:guard syntax for the requested setting and suggest checking hook trust and client support. Never edit the switch file yourself.

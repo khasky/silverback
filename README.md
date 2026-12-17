@@ -87,11 +87,11 @@ Asks you first about an edit to one of three kinds of file:
 | `memory` | `MEMORY.md`, memory directories and memory banks |
 | `git` | `.gitignore`, `.gitattributes`, `.gitmodules`, `CODEOWNERS`, `.git/`, git hook and pre-commit configs, CI workflows |
 
-It also asks about an edit whose target it cannot read, unless all three switches are off.
+It also asks about an edit whose target it cannot read, unless all three switches are off. Coverage depends on the client's edit tools and recognized paths. Shell writes and project folders such as `rules/` and `hooks/` can fall outside this hook. Keep the core approval rule in force even when no prompt appears.
 
 ### verify
 
-A file edit marks the turn; a check or a new prompt clears the mark. A check is a shell command that names a test, build, lint or type check (`npm test`, `pytest`, `cargo test`, `go vet`, `tsc`, `make`, a `lint` script); a command that only reads, moves or commits files (`cat test.log`, `grep lint`, `git commit -m "tests"`) is not one. A turn that ends with the mark still set, files edited and no check run since, is sent back once: the agent runs the check that exercises the change, or says which check did not run and why. The hook recognises a check by its words, so it proves that a check ran, not that the check covers the change.
+An edit event sets a session marker. A new prompt or a shell command with a recognized check word clears it. If the marker remains at turn end, `verify` asks once for verification or an explanation. Even `npm install jest` can clear the marker. Read the actual check result and confirm coverage before claiming success.
 
 ### compact
 
@@ -131,8 +131,8 @@ A bare `/guard` or `/rules` passes untouched, since that name may belong to anot
 
 ## Hooks in other agents
 
-- Codex (codex-cli 0.177) reads the hooks from the `extensions["com.openai"]` block of the root `plugin.json` once that manifest exists. It runs the hooks only after you trust them at the next interactive start ("Hooks need review"). On Windows, the PowerShell guard opens a desktop dialog for a push. Review the folder and the entire command. **Yes** permits that invocation once. **No** is the default. The guard blocks the call if the dialog cannot open, the command cannot be displayed safely, or 45 seconds elapse. Force pushes remain blocked. Other Codex prompts, including pushes through the Bash hook, block the call because Codex does not honor hook requests to ask. `commit --amend` passes without a prompt and `compact` prints nothing.
-- Kimi Code has no way to ask either, so prompts block and `verify` sends a turn back through exit code 2. It loads the core from the manifest, so `rules=off` does not unload it and `rules=lite` does not shorten it. It lets a call through when a hook fails with any exit code but 2, so there a guard that breaks blocks the call. Its manifest wires no prompt, subagent or compact hook, so the two commands do not work there: write the lines into `~/.silverback/guard` yourself. `/reload` applies the plugin; the `tree/main` URL selects the branch, since a plain URL selects the latest release, which may predate the manifest.
+- Codex (codex-cli 0.177) reads the hooks from the `extensions["com.openai"]` block of the root `plugin.json` once that manifest exists. An enabled plugin can still have untrusted hooks. After an update, [review the changed hooks](https://developers.openai.com/codex/hooks/) in **Settings > Hooks** or `/hooks` in the CLI. Check the source and scripts before trusting them. A bundled script change can require review of every registration. Start a fresh session after approval to load the core. On Windows, the PowerShell guard opens a desktop dialog for a push. Review the folder and the entire command. **Yes** permits that invocation once. **No** is the default. The guard blocks the call if the dialog cannot open, the command cannot be displayed safely, or 45 seconds elapse. Force pushes remain blocked. Other Codex prompts, including pushes through the Bash hook, block the call because Codex does not honor hook requests to ask. `commit --amend` passes without a prompt and `compact` prints nothing.
+- Kimi Code has no way to ask either, so prompts block and `verify` sends a turn back through exit code 2. It loads the core from the manifest, so `rules=off` does not unload it and `rules=lite` does not shorten it. [Kimi Code allows calls on hook crashes and timeouts](https://moonshotai.github.io/kimi-code/en/customization/hooks). A guard can convert some internal errors to exit 2 only if it starts and handles the failure. The prompt event resets verification state only, so the two commands do not work there: write the lines into `~/.silverback/guard` yourself. `/reload` applies the plugin; the `tree/main` URL selects the branch, since a plain URL selects the latest release, which may predate the manifest.
 - GitHub Copilot CLI reads the root `plugin.json` (Agent Plugins 1.0) and runs `com.github.copilot/hooks/hooks.json`; a CLI without Agent Plugins support falls back to `.github/plugin/plugin.json`, which points at the same file; the scripts find the plugin through `PLUGIN_ROOT`, then `CLAUDE_PLUGIN_ROOT`. It drops a prompt hook's output, so the two commands do not work there: write the lines into `~/.silverback/guard` yourself (`verify=observe`, `rules=off`). Copilot CLI asks before a shell call itself, so there the guard runs its block list, which holds under `--allow-all-tools` too, and of its prompts only the co-author one, which Copilot's own prompt does not single out: the `push`, `delete` and `history` switches have no effect there. `attribution=off` lets an attribution trailer through.
 - Grok Build reads `.grok-plugin/plugin.json` ahead of `.claude-plugin/plugin.json` and runs `hooks/grok-hooks.json`. Its documentation describes a hook that denies a call and none that asks or adds context, so the two guards are marked `failClosed`: an answer Grok cannot read, a timeout or a crash denies the call. If the core does not reach a session, import it by hand (Grok reads global rules from `~/.grok/`). On Windows it puts `${CLAUDE_PLUGIN_ROOT}` into a command with its backslashes stripped and ignores `commandWindows`, so these commands leave the path to bash as `${GROK_PLUGIN_ROOT:-}`, a form Grok does not substitute, and need Git Bash as the hook shell (`GROK_SHELL=bash`).
 - Qwen Code runs the hooks from `qwen-extension.json` through `bash`, so on Windows Git Bash must be on `PATH`. It reads the core itself, so `rules off` stops only the subagent and compact hooks, and `rules lite` changes nothing.
@@ -152,7 +152,7 @@ Then add one line to the agent's global instructions file (create it if it does 
 | Agent | File | Line |
 |---|---|---|
 | Claude Code | `%USERPROFILE%\.claude\CLAUDE.md` | `@C:/repos/silverback/AGENTS.md` |
-| Codex | `%USERPROFILE%\.codex\AGENTS.md` | `@C:/repos/silverback/AGENTS.md` |
+| Codex | `%USERPROFILE%\.codex\AGENTS.md` | merge the contents of `AGENTS.md` |
 | Gemini CLI | `%USERPROFILE%\.gemini\GEMINI.md` | `@C:/repos/silverback/AGENTS.md` |
 | Qwen Code | `%USERPROFILE%\.qwen\QWEN.md` | `@C:/repos/silverback/AGENTS.md` |
 | GitHub Copilot CLI | `%USERPROFILE%\.copilot\copilot-instructions.md` | paste the contents of `AGENTS.md` |
@@ -166,7 +166,7 @@ The import gets no hooks. Update with `git pull`; a pasted copy needs pasting ag
 
 ## How modules load
 
-The core points at `rules/INDEX.md`, one line per module naming the task that should open it. The agent reads the index when a task leaves the core, then the matching module, so a turn that needs no module does not pay for it. Never copy `rules/` into `.claude/rules/`: Claude Code loads every file there at session start. Conflicts resolve in a fixed order: the user's message, then the nearest project `AGENTS.md`/`CLAUDE.md`, then this core and its modules.
+The core points to `rules/INDEX.md`. Open only modules relevant to the task. When copying the core, include the absolute path to the trusted clone's `rules/` folder. Avoid loading all modules at startup. Follow the host's instruction hierarchy. Within user preferences, explicit requests and trusted project instructions take precedence over these defaults.
 
 ## Benchmark
 

@@ -7,7 +7,7 @@ Per-agent details for the import table in the [README](../README.md#install-manu
 - Copilot CLI expands `@` only for files inside its own instructions folder, so it takes the pasted text. Antigravity also reads `~/.gemini/GEMINI.md`: with the Gemini CLI line in place, skip its row, or the core loads twice.
 - Gemini CLI no longer serves free accounts since 2026-06-18; on a free account use the Antigravity row instead.
 - A pasted copy does not follow `git pull`: paste again after an update.
-- Codex has no import syntax: it reads the `@` line as text and follows it. For guaranteed loading, paste the file itself (Codex reads up to 32 KiB of instructions).
+- Codex reads [global and project instructions](https://developers.openai.com/codex/guides/agents-md/). Merge the core into your existing global file and include the trusted module path. A bare `@` reference depends on the model following it.
 - Per project instead of globally: copy `AGENTS.md` into the repository root. Claude Code reads a project `AGENTS.md` itself since 2.1.277. For Gemini CLI, add `"context": { "fileName": ["GEMINI.md", "AGENTS.md"] }` to `~/.gemini/settings.json`.
 - The core asks before the agent writes to its own memory. To turn agent memory off instead: `"autoMemoryEnabled": false` in Claude Code's `settings.json`, `"memory": { "enableManagedAutoMemory": false }` in Qwen Code's, and Copilot Memory off in the GitHub Copilot settings.
 - Never copy `rules/` into `.claude/rules/`: Claude Code loads every file there at session start, which turns the on-demand modules into always-on tokens.

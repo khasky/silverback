@@ -7,17 +7,17 @@ trigger: model_decision
 
 Read this when spawning a subagent or writing a reusable agent definition: which model tier the job takes, how to pin it, and when to escalate.
 
-- Every provider ships roughly three tiers under its own names — light (fast, cheap), standard, frontier. Pick by capability class, never by a model name recalled from memory: names, ids and aliases change per release and none of them transfer between providers.
+- Check whether the host supports delegation and model selection. Use the available capabilities and task requirements. Providers differ in model families, tool support and effort controls.
 - Resolve the tier's actual name at use time from the running harness itself — its model list or `--model` help, its settings file, its own docs. No way to resolve it → leave the field unset and report that the tier was not pinned; a guessed id either errors or silently falls back to the expensive default.
 - Light tier is the default for work whose hardest step is retrieval or mechanics: locating a file, symbol or caller, grep sweeps and inventories, counting, quoting a named file back, renames and formatting, converting between formats, extracting fields from structured output, running a command and reporting what it printed.
 - Standard tier: multi-file implementation against a settled design, tests written to a stated contract, executing a plan someone else decided, a first-pass review that a human still reads.
 - Frontier tier is earned, not defaulted to: trade-off decisions, a root cause that survived two fixes, security or privacy judgment, the last review of a change nobody will re-check, a refactor whose boundaries are still open.
-- The parent's tier is not a child's default — most harnesses hand it down silently, which is how a repo-wide grep bills frontier tokens. State the tier on every spawn, including when it matches the parent's.
-- A reusable agent gets its tier in its definition file (a `model:` field in the agent's frontmatter, where the harness has one), so it is decided once; an ad-hoc spawn passes the tier in the spawn call. Reasoning effort is pinned the same way, beside the tier, where the format has a field for it.
+- Check the inherited model and permissions when available. Limit the child to the required tools, data, write scope and budget. Keep approvals with the user.
+- Set a model or effort only through supported controls. Respect the user's explicit model and cost constraints.
 - Reasoning effort is the second cost axis, and on current frontier models often the cheaper one to move: for a job that still needs judgment, lower the effort on a capable tier before dropping a tier. Effort level names do not mean the same amount of reasoning across models or versions, so resolve them at use time like tier names.
-- Escalate on a symptom, not on a feeling: the agent missed something you can prove is there, contradicted itself, or refused the scope. Escalation re-runs the same task with the same output contract at the next tier up — never run two tiers on one task in parallel and pick the answer you like.
+- Escalate a demonstrable capability gap only within the authorized scope and budget. Respect refusals and permission boundaries across models. Verify the result against the same criteria.
 - A light agent gets the same output contract, scope cap and verification as any other. Tier is a cost decision; loosening the contract to match a cheaper model is how the savings turn into a wrong answer nobody caught.
-- Where the result is cheaply checkable, two light runs beat one frontier run: a wrong answer you can verify costs less than a right one you cannot afford to repeat.
+- Compare the full cost of delegation, verification and retries against doing the work locally. Delegate only when the expected benefit justifies it.
 - Confirm once that a pinned tier took effect — the harness's run log, usage output or session UI names the model actually used. A field the harness ignores looks identical to one it honors.
 
 - Delegate only when the work cannot fit one context, or when exploration would flood the main context with file dumps better isolated in a subagent.

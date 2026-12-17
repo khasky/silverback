@@ -1,6 +1,6 @@
 # Rule modules
 
-Read a module only when the task matches its line. They live in this folder; if it can't be located, proceed: the core `AGENTS.md` is sufficient.
+Read a module only when its trigger matches the task. Resolve it relative to this trusted index. Follow cross-references only for relevant details and reuse modules already read. If a module is unavailable, continue with the core and flag any material gap.
 
 - `rules/workflow.md`: larger work, a plan, the last pass before "done", being stuck, debugging.
 - `rules/markdown.md`: writing or editing Markdown or plain-text documents.
