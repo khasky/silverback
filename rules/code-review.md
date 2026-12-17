@@ -59,7 +59,7 @@ Read this when reviewing a diff or PR, deciding whether a change needs review, o
 ## Receiving review
 
 - Read all feedback without reacting; verify each claim against the codebase before implementing — reviewers can lack context, and bots miscount (check a bot's claimed finding count against what you actually fetched).
-- Any item unclear → stop and ask before implementing anything. Otherwise implement one item at a time, testing each.
+- Clarify ambiguous feedback before acting on it. Continue independent, authorized work and verify each change.
 - YAGNI check on suggestions: confirm the suggested thing is actually used or needed before building it.
 - Process in severity order; never skip CRITICAL/HIGH without explicit approval. Every comment gets a reply: a fix, evidence-based pushback, or a question.
 - Functional fixes commit separately from cosmetic ones where they sit in different files, so the functional diff reviews, bisects and reverts on its own; one file holding both stays one commit (`rules/commit-messages.md`).

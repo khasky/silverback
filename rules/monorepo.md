@@ -14,7 +14,7 @@ Read this when working in a repository that holds several packages, modules or s
 - A change to a published package carries the repository's release-note record (a changeset file, a changelog entry) in the same commit; the release tooling skips a change that has none.
 - Side-effecting tasks (migrations, seeds, deploys) are never cached, and environment files are part of the task cache key, so an environment change rebuilds instead of serving a stale result.
 - Expose operations as named workspace tasks (`db:migrate`, `infra:deploy`), one discoverable entry point instead of raw tool invocations contributors must memorize.
-- One lockfile at the repository root covering the whole workspace, never one per package: a per-package lockfile resolves that package's tree in isolation and silently diverges from what the root install produces (`rules/dependencies.md`).
+- Share a lockfile within a workspace resolved as a unit. Keep separate locks for independent package managers or deployment roots (`rules/dependencies.md`).
 - An import that resolves is not proof the package declares it: a package manager that hoists transitive dependencies into a shared tree makes an undeclared import work until an unrelated version bump removes the hoisted copy. Check the importing package's own manifest.
 - Dependencies point one way: applications depend on packages, never the reverse, or the package can no longer be reused outside this one app.
 - A package meant for more than one environment (browser, server, mobile, CLI) takes an environment-specific capability through an interface the consuming application implements, instead of importing it (`rules/design-patterns.md`).

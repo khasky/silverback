@@ -8,9 +8,9 @@ trigger: model_decision
 Read this when a fix has failed twice, the same error keeps returning, a debugging session is going in circles, or a regression needs locating. `rules/workflow.md` carries the short form; this is the full ladder.
 
 - Read the exact error message and the logs before guessing — the answer is usually printed. Quote the decisive line, not the whole dump.
-- Form 3 different hypotheses before testing any. Test the most likely first — and design the check that would disprove it, not confirm it. Reverse the assumption too: "problem is in A" → test "problem is NOT in A".
+- List plausible causes supported by the evidence and run the cheapest check that distinguishes them. A conclusive reproduction can settle a single cause.
 - Trace backward to where the bad value originates, not where it surfaces; diff against the nearest working case (last green commit, the sibling endpoint that works, the passing test).
-- Regression with a known-good revision → `git bisect run <check>` before reading code: log2(N) mechanical runs name the commit that hypotheses would guess at.
+- For a regression with a known-good revision, consider automated bisection in an authorized isolated checkout with a deterministic reproducer. Protect the user's working tree.
 - Before the fix, search history for the symptom (`git log -S<symbol>`, `git log --grep=<error>`): an earlier fix of the same symptom, a reverted one above all, says what was already tried and why it failed.
 - Search for an error by its exact text, without your suspected cause appended: "<error> <my theory>" returns the threads where that theory was the answer and hides the ones where it was not.
 - Escalation ladder: 2nd failure → change methodology, not parameters; a third different fix rejected by the same check → stop and report the attempts, the check's output, the hypotheses still open and the design question the failures point at. This is the core's blocker you cannot clear: a fourth guess costs more than the user's answer, and a change of design is their choice.

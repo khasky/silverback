@@ -11,11 +11,11 @@ Read this when building, modifying, or auditing public-facing web pages.
 
 - Before any other SEO work, verify the page can be indexed: no accidental `noindex`, no robots.txt block, canonical not pointing elsewhere. An unindexable page makes everything else moot — if blocked, lead the report with that.
 - `Disallow` in robots.txt and `noindex` do not combine: a disallowed page is never fetched, so its `noindex` is never read, and the URL can still be indexed from inbound links. To drop a page from the index, let it be crawled and serve `noindex`; use `Disallow` to save crawl budget on URLs whose indexing does not matter.
-- Client-side-rendered page with <500 chars of visible text in raw HTML → render it headless before auditing; don't score an empty shell.
+- Compare the initial response with the rendered page. Verify that crawlers can reach the main content, links and metadata. Use server rendering or prerendering when required for discovery.
 
 ## Head
 
-- Exactly one `<title>` per page, ~50–60 chars, unique site-wide; `<meta name="description">` ~150–160 chars, unique. Length bands are SERP-display heuristics — overruns are warnings, not errors.
+- Give each page a unique, descriptive title and a useful summary. Check truncation on target surfaces without imposing a character quota.
 - No meta keywords tag (dead).
 - `<meta charset="utf-8">` early in `<head>`; `<meta name="viewport" content="width=device-width, initial-scale=1">`; `<html lang>` with a valid BCP-47 tag.
 - Self-referencing `<link rel="canonical">` on every indexable page, so URL variants don't split ranking signals as duplicates.
@@ -29,21 +29,21 @@ Read this when building, modifying, or auditing public-facing web pages.
 - JSON-LD in `<script type="application/ld+json">` matched to page type: Organization/WebSite sitewide; Article, Product, FAQPage, BreadcrumbList where applicable.
 - Mark up only content visible on the page and validate it — mismatched markup risks a structured-data penalty from the search engine.
 - Write for people: no keyword stuffing, doorway/thin templated pages, hidden text, or separate AI-targeted content.
-- For AI answers, lead sections with a direct 40–60-word answer.
+- Answer the reader's question directly. Avoid arbitrary word quotas or special markup solely for AI summaries.
 
 ## Images
 
 - Always `width`/`height` (or `aspect-ratio`) to prevent CLS; `srcset`/`sizes` for responsive; modern formats via `<picture>` (AVIF → WebP → JPEG/PNG fallback).
 - `loading="lazy"` below the fold only; never lazy-load the LCP image — preload it.
-- Alt text: descriptive, ~10–125 chars on content images; `alt=""` for decorative; never filenames or keyword lists.
+- Describe an image's purpose in context. Use `alt=""` for decoration, name the action for functional images and give complex diagrams a text equivalent.
 
 ## Site level
 
 - XML sitemap of canonical indexable URLs only, referenced from robots.txt; `lastmod` reflects real content changes.
 - Never block CSS/JS assets needed for rendering — a crawler that can't render the page can't evaluate it as users see it.
 - AI-crawler policy (GPTBot, ClaudeBot, PerplexityBot, Google-Extended) is an explicit decision — blocking prevents AI citation.
-- Language/region variants: `hreflang` pairs plus `x-default`; every variant lists the full set including itself.
-- Permanent moves get a 301 (never 302); no redirect chains or loops — update internal links to the final URL.
+- For localized variants publish reciprocal `hreflang` links including each page itself. Use `x-default` for a fallback when appropriate.
+- Use permanent redirects (301 or 308) for permanent moves. Use 308 when the method and body must survive. Avoid chains and loops.
 - No full-screen interstitials or overlays covering main content on first paint — mobile ranking penalty; show dialogs after interaction.
 - Core Web Vitals, field data at p75: LCP ≤ 2.5s, INP ≤ 200ms, CLS ≤ 0.1. Lab Lighthouse is diagnostic only — never present a lab number as a field result.
-- Tracking parameters (UTM) and filter or facet parameters never create competing indexable URLs: canonicalize a parameter variant to the clean URL, keep facet combinations out of the crawl (robots.txt, or fragments for filters), and link internally to the clean URL only.
+- Consolidate equivalent tracking variants. Decide which facets deserve independent indexing. Canonicalize only equivalent content and allow crawling where a crawler must see `noindex`.

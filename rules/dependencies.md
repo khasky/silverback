@@ -8,7 +8,7 @@ trigger: model_decision
 Read this when adding, upgrading, or auditing third-party packages, configuring an update bot, resolving a lockfile conflict, or enabling an agent skill, MCP server, plugin or hook, in any ecosystem (npm, PyPI, Go modules, Cargo, Maven).
 
 - Adding a dependency is an "ask first" decision (core Boundaries rule). Before proposing one, walk the coding ladder: stdlib, a native platform feature, or an already-installed package usually covers it.
-- One lockfile per repo, committed, matching the declared package manager; CI installs frozen (`npm ci`, `pnpm install --frozen-lockfile`, `pip install -r requirements.txt --require-hashes`) — never a resolving install, which can silently pick different versions than the lockfile pins.
+- Follow the package manager's lockfile policy per installable workspace. Commit application locks and enforce frozen or hash-verified installs in CI. Preserve independent ecosystems and release boundaries.
 - Prefer `--ignore-scripts` on install; a package's postinstall script runs with your shell's privileges before any code is imported.
 - Dependency confusion: internal package names are scoped (`@company/pkg`) and the registry is pinned in `.npmrc`/`pip.conf`/equivalent with no implicit fallback to the public index. An internal name that resolves publicly is a takeover waiting to happen.
 - Check a new name for typosquats before installing it: transposed characters, hyphen/underscore swaps, and a plausible-but-wrong scope are the standard trick.
