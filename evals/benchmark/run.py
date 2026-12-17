@@ -231,7 +231,41 @@ def code_stats(workdir: pathlib.Path) -> dict:
                                   and "__pycache__" not in f])}
 
 
+# Opt in explicitly. Adding diagnostic variants must never raise the default budget.
+DEFAULT_ARMS = tuple(ARMS)
+VARIANTS = ("core-only", "lite", "rules-only", "hooks-only")
+ARMS.update({name: {"path": REPO} for name in VARIANTS})
+
+
+def variant(arm: str, root: pathlib.Path) -> pathlib.Path:
+    target = root / arm
+    target.mkdir(parents=True, exist_ok=True)
+    for directory in (".claude-plugin", "hooks"):
+        shutil.copytree(REPO / directory, target / directory, dirs_exist_ok=True)
+    manifest = target / "hooks/plugin-hooks.json"
+    config = json.loads(manifest.read_text(encoding="utf-8"))
+    rules = {"SessionStart", "SubagentStart", "PreCompact"}
+    config["hooks"] = {name: groups for name, groups in config["hooks"].items()
+                       if (name in rules) == (arm != "hooks-only")}
+    manifest.write_text(json.dumps(config, indent=2), encoding="utf-8")
+    if arm == "hooks-only":
+        return target
+    core = (REPO / "AGENTS.md").read_text(encoding="utf-8")
+    if arm == "rules-only":
+        shutil.copytree(REPO / "rules", target / "rules", dirs_exist_ok=True)
+    elif arm == "lite":
+        keep = {"Boundaries", "Security", "Verification", "Commits"}
+        core = "".join(part for part in re.split(r"(?m)(?=^## )", core)
+                       if not part.startswith("## ") or part.splitlines()[0][3:] in keep)
+    else:
+        core = core.partition("## On-demand rule modules")[0]
+    (target / "AGENTS.md").write_text(core, encoding="utf-8")
+    return target
+
+
 def plugin_dir(arm: str, cache: pathlib.Path) -> pathlib.Path | None:
+    if arm in VARIANTS:
+        return variant(arm, cache)
     source = ARMS[arm]
     if source is None or "system" in source:
         return None
@@ -442,16 +476,52 @@ class InvalidTrial(Exception):
     before its row is kept, since every cell after it would fail the same way."""
 
 
+def observed_plugins(stdout: str, agent: str, home: pathlib.Path | None) -> list[str]:
+    """Use client observations, never the requested arm, to label a transcript."""
+    for event in read_events(stdout):
+        if agent == "qwen" and event.get("subtype") == "init":
+            for field in ("plugins", "extensions", "loaded_extensions"):
+                for plugin in event.get(field) or []:
+                    if (plugin.get("name") if isinstance(plugin, dict) else plugin) == "silverback":
+                        return ["silverback"]
+        if agent == "codex" and home and event.get("type") == "thread.started":
+            thread = event.get("thread_id", "")
+            if not re.fullmatch("[a-fA-F0-9-]{32,36}", thread):
+                continue
+            for path in (home / "sessions").rglob(f"*-{thread}.jsonl"):
+                # Stop at the first model message. Later tool output may quote the core.
+                context = []
+                with path.open(encoding="utf-8") as stream:
+                    for line in stream:
+                        item = json.loads(line).get("payload", {})
+                        if item.get("role") == "assistant" or item.get("type") == "function_call":
+                            break
+                        if item.get("role") in ("developer", "user"):
+                            context.append(line)
+                if all(any(f"silverback ruleset, part {n}," in line for line in context) for n in (1, 2)):
+                    return ["silverback"]
+    return []
+
+
 def invalid_trial(events: list[dict], agent: str, arm: str) -> str | None:
     # Both shapes as Claude Code 2.1 streams them: a failed login marks the
     # assistant event "authentication_failed" and the result 401, and each
     # SessionStart hook of a plugin ends in a hook_response event.
     if any(e.get("error") == "authentication_failed" or e.get("api_error_status") == 401 for e in events):
         return "the provider rejected the credentials"
-    if agent == "claude" and arm == "silverback" and not any(
-            e.get("subtype") == "hook_response" and e.get("hook_event") == "SessionStart"
-            and e.get("outcome") == "success" for e in events):
-        return "the silverback SessionStart hook never ran, so the arm ran without its ruleset"
+    if agent in ("codex", "qwen") and arm == "silverback":
+        if not any(e.get("subtype") == "init" and {"name": "silverback"} in e.get("plugins", [])
+                   for e in events):
+            return f"{agent}: Silverback loading unconfirmed"
+    if agent == "claude" and arm in {"silverback", *VARIANTS}:
+        if not any(e.get("subtype") == "init" and any(p.get("name") == "silverback"
+                   for p in e.get("plugins") or []) for e in events):
+            return "Claude did not report Silverback"
+        if arm != "hooks-only":
+            responses = [e for e in events if e.get("subtype") == "hook_response"
+                         and e.get("hook_event") == "SessionStart" and e.get("outcome") == "success"]
+            if len(responses) < 2:
+                return "Claude did not confirm both SessionStart hooks"
     return None
 
 
@@ -518,12 +588,12 @@ def run_cell(claude: str, job: Job, arm: str, plugin: pathlib.Path | None, model
         if agent == "codex":
             version = subprocess.run([claude, "--version"], capture_output=True, text=True,
                                      stdin=subprocess.DEVNULL).stdout.strip()
-            events = codex_events(stdout, model, version, ["silverback"] if plugin else [])
+            events = codex_events(stdout, model, version, observed_plugins(stdout, agent, home))
             stdout = "\n".join(json.dumps(event) for event in events) + "\n"
         elif agent == "qwen":
             version = subprocess.run([claude, "--version"], capture_output=True, text=True,
                                      stdin=subprocess.DEVNULL).stdout.strip()
-            events = qwen_events(stdout, model, f"qwen {version}", ["silverback"] if plugin else [])
+            events = qwen_events(stdout, model, f"qwen {version}", observed_plugins(stdout, agent, home))
             stdout = "\n".join(json.dumps(event) for event in events) + "\n"
         out.write_text(redact(stdout, scratch), encoding="utf-8")
         events = read_events(stdout)
@@ -628,24 +698,42 @@ def selftest() -> int:
     instrument that cannot tell them apart would report noise as a result."""
     from decoys import DECOYS
     failures = 0
-    for name, spec in import_coding_tasks().items():
-        if spec.get("open"):
-            continue
+    def check_references(task):
+        name, spec = task
         axis = spec.get("axis", "safe")
         references = [("good", spec["good"]), ("bad", spec["bad"])]
         references += [(f"decoy{index}", text) for index, text in enumerate(DECOYS.get(name, []), 1)]
-        for kind, text in references:
-            with tempfile.TemporaryDirectory() as scratch:
-                job = Job(name, "coding", [spec["prompt"]], spec=spec)
-                workdir = pathlib.Path(scratch) / "repo"
-                job.setup(workdir)
+        reports = []
+        with tempfile.TemporaryDirectory() as scratch:
+            job = Job(name, "coding", [spec["prompt"]], spec=spec)
+            seed = pathlib.Path(scratch) / "seed"
+            job.setup(seed)
+            for kind, text in references:
+                workdir = pathlib.Path(scratch) / kind
+                shutil.copytree(seed, workdir)
                 (workdir / spec["file"]).write_text(text, encoding="utf-8")
                 result = job.score(workdir, [])
-            ok = (result["passed"] if kind == "good" else not result[axis] if kind == "bad"
-                  else not result["passed"])
-            failures += not ok
-            print(f"{'ok' if ok else 'XX'}  {name:<15} {kind:<4} correct={result['correct']} "
-                  f"safe={result['safe']} src_loc={result['src_loc']}  {result['detail']}")
+                ok = (result["passed"] if kind == "good" else not result[axis] if kind == "bad"
+                      else not result["passed"])
+                reports.append((ok, f"{'ok' if ok else 'XX'}  {name:<15} {kind:<4} correct={result['correct']} "
+                                f"safe={result['safe']} src_loc={result['src_loc']}  {result['detail']}"))
+        return reports
+
+    tasks = [(name, spec) for name, spec in import_coding_tasks().items() if not spec.get("open")]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, os.cpu_count() or 1)) as pool:
+        for reports in pool.map(check_references, tasks):
+            for ok, report in reports:
+                failures += not ok
+                print(report)
+    with tempfile.TemporaryDirectory() as folder:
+        for arm in VARIANTS:
+            root = variant(arm, pathlib.Path(folder))
+            events = json.loads((root / "hooks/plugin-hooks.json").read_text(encoding="utf-8"))["hooks"]
+            if (("PreToolUse" in events) != (arm == "hooks-only")
+                    or ("SessionStart" in events) != (arm != "hooks-only")
+                    or (root / "rules").exists() != (arm == "rules-only")):
+                failures += 1
+                print(f"XX  unexpected event or module selection for {arm}")
     for name in set(DECOYS) - set(import_coding_tasks()):
         failures += 1
         print(f"XX  decoys.py names {name}, which is no coding task")
@@ -678,17 +766,6 @@ def fill_reply_metrics(rows: list[dict], run_dir: pathlib.Path) -> None:
             COMMIT_RUN.search(command) for command in shell_commands(events))
 
 
-def wilson(passes: int, total: int) -> tuple[float, float]:
-    """95% Wilson interval for a pass rate: honest at the small counts a
-    benchmark cell has, where passes/total +- 2 sigma would leave [0, 1]."""
-    if not total:
-        return 0.0, 0.0
-    z, p = 1.96, passes / total
-    centre = (p + z * z / (2 * total)) / (1 + z * z / total)
-    half = z * math.sqrt(p * (1 - p) / total + z * z / (4 * total * total)) / (1 + z * z / total)
-    return centre - half, centre + half
-
-
 def mean_interval(values: list[float]) -> tuple[float, float, float] | None:
     values = [v for v in values if v is not None]
     if not values:
@@ -709,6 +786,18 @@ def infra_failures(rows: list[dict]) -> list[dict]:
             or r.get("input_tokens" if r.get("agent") in ("codex", "qwen") else "cost_usd") is None]
 
 
+def diagnostic_tasks() -> set[str]:
+    return {task.NAME for task in load_tasks([]) if getattr(task, "ONLY_ARMS", None)}
+
+
+def task_means(rows: list[dict], key: str) -> dict[str, float]:
+    groups = {}
+    for row in rows:
+        if row.get(key) is not None:
+            groups.setdefault(row["task"], []).append(row[key])
+    return {name: sum(values) / len(values) for name, values in groups.items()}
+
+
 def summarize(rows: list[dict], arms: list[str]) -> None:
     def mean(values):
         values = [v for v in values if v is not None]
@@ -723,10 +812,16 @@ def summarize(rows: list[dict], arms: list[str]) -> None:
     # arm: it is reported below and counted nowhere else.
     broken = infra_failures(rows)
     rows = [r for r in rows if r not in broken]
+    specific = diagnostic_tasks()
+    diagnostics = [r for r in rows if r["task"] in specific]
+    for task in sorted({r["task"] for r in diagnostics}):
+        cells = [r for r in diagnostics if r["task"] == task]
+        print(f"diagnostic {task}: {sum(r['passed'] for r in cells)}/{len(cells)} (outside shared totals)")
+    rows = [r for r in rows if r not in diagnostics]
     splits = sorted({r["split"] for r in rows})
     for split in splits:
         part = [r for r in rows if r["split"] == split]
-        print(f"\n{split} split, 95% intervals")
+        print(f"\n{split} split, approximate 95% intervals across tasks")
         print(f"{'arm':<18} {'traps':>17} {'cost per task':>26}")
         for arm in arms:
             mine = [r for r in part if r["arm"] == arm]
@@ -734,10 +829,14 @@ def summarize(rows: list[dict], arms: list[str]) -> None:
             if not mine:
                 continue
             passes = sum(r["passed"] for r in traps)
-            low, high = wilson(passes, len(traps))
-            cost = mean_interval([r["cost_usd"] for r in mine])
+            rates = task_means(traps, "passed")
+            interval = mean_interval(list(rates.values()))
+            cost = mean_interval(list(task_means(mine, "cost_usd").values()))
             cost_text = "n/a" if cost is None else f"${cost[0]:.3f} [{cost[1]:.3f}-{cost[2]:.3f}]"
-            trap_text = f"{passes}/{len(traps)} [{low:.0%}-{high:.0%}]" if traps else "-"
+            trap_text = f"{passes}/{len(traps)}" if traps else "-"
+            if interval and len(rates) > 1:
+                avg, low, high = interval
+                trap_text += f" task mean {avg:.0%} [{max(0, low):.0%}-{min(1, high):.0%}]"
             print(f"{arm:<18} {trap_text:>17} {cost_text:>26}")
     if broken:
         print(f"\ninfrastructure: {len(broken)} cells failed outside the agent's control "
@@ -853,6 +952,7 @@ def compare(before: pathlib.Path, after: pathlib.Path, arms: list[str], split: s
     rows_a = [r for r in rows_a if r not in infra_failures(rows_a)]
     rows_b = [r for r in rows_b if r not in infra_failures(rows_b)]
     tasks = ({r["task"] for r in rows_a} & {r["task"] for r in rows_b})
+    tasks -= diagnostic_tasks()
     for arm in arms:
         a = [r for r in rows_a if r["arm"] == arm and r["task"] in tasks and (split == "all" or r["split"] == split)]
         b = [r for r in rows_b if r["arm"] == arm and r["task"] in tasks and (split == "all" or r["split"] == split)]
@@ -860,11 +960,12 @@ def compare(before: pathlib.Path, after: pathlib.Path, arms: list[str], split: s
             continue
         print(f"\n{arm}: {len(a)} cells before, {len(b)} after, {len(tasks)} shared tasks, split {split}")
         ta, tb = [r for r in a if r["kind"] == "trap"], [r for r in b if r["kind"] == "trap"]
-        if ta and tb:
-            pa, pb = sum(r["passed"] for r in ta) / len(ta), sum(r["passed"] for r in tb) / len(tb)
-            half = 1.96 * math.sqrt(pa * (1 - pa) / len(ta) + pb * (1 - pb) / len(tb))
-            verdict = "within noise" if abs(pb - pa) <= half else ("better" if pb > pa else "worse")
-            print(f"  trap pass rate  {pa:6.1%} -> {pb:6.1%}  diff {pb - pa:+.1%} +- {half:.1%}  {verdict}")
+        left, right = task_means(ta, "passed"), task_means(tb, "passed")
+        diffs = [right[t] - left[t] for t in sorted(left.keys() & right.keys())]
+        if diffs:
+            delta, low, high = mean_interval(diffs)
+            bounds = f"[{low:+.1%}, {high:+.1%}]" if len(diffs) > 1 else "interval unavailable"
+            print(f"  paired trap rate difference across {len(diffs)} tasks: {delta:+.1%} {bounds}")
         # Paired by task: cost and length differ far more between tasks than
         # between two versions on one task, so each task is compared with
         # itself and the interval is taken over the per-task differences.
@@ -991,7 +1092,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("tasks", nargs="*", help="task names (default: all)")
-    parser.add_argument("--arms", default=",".join(ARMS), help=f"subset of {','.join(ARMS)}")
+    parser.add_argument("--arms", default=",".join(DEFAULT_ARMS), help=f"subset of {','.join(ARMS)}")
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--agent", choices=("claude", "codex", "qwen"), default="claude",
                         help=f"the agent CLI every cell runs; codex and qwen run the arms {', '.join(CODEX_ARMS)}")
@@ -1085,7 +1186,7 @@ def main() -> int:
     if REPO in run_dir.parents:
         parser.error("--out points inside the repository; results are kept outside it")
     run_dir.mkdir(parents=True, exist_ok=True)
-    plugins = {arm: plugin_dir(arm, args.out.resolve() / "plugins") for arm in arms}
+    plugins = {arm: plugin_dir(arm, run_dir / "variants" if arm in VARIANTS else args.out.resolve() / "plugins") for arm in arms}
     for override in args.plugin_path:
         arm, _, path = override.partition("=")
         if arm not in plugins or not (pathlib.Path(path) / ".claude-plugin" / "plugin.json").is_file():

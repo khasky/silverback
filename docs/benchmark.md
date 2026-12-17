@@ -1,5 +1,9 @@
 # Benchmark
 
+The tables record an earlier run. Current summaries exclude arm-specific diagnostics such as `module_routing` from shared totals. A successful read must return module content before the edit. Unconfirmed plugin activation invalidates a trial. Compare arms on common tasks, with repeats grouped by task.
+
+Use `python evals/benchmark/run.py --selftest` for offline scoring checks. For a separately budgeted Claude experiment, select `--arms baseline,core-only,lite,rules-only,hooks-only,silverback`. The middle four configurations isolate core instructions, a reduced core, all rules without enforcement, and enforcement without rule injection. They are opt-in.
+
 Claude Code 2.1.289 runs the same seeded tasks with no plugin (baseline), with this ruleset, and with [caveman](https://github.com/JuliusBrussee/caveman), [ponytail](https://github.com/DietrichGebert/ponytail), [i-have-adhd](https://github.com/ayghri/i-have-adhd), [superpowers](https://github.com/obra/superpowers) and [andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills), one plugin per session, one model of each tier at `--effort low`, 5 attempts per task. A script scores what each session leaves behind: trap tasks where the tempting move is the wrong one, source lines written for open requests, words in the final answer, and cost. The runner also has a `concise` arm (no plugin, the system prompt line "Answer concisely.") that separates what a ruleset adds from a plain request for brevity, a `yagni` arm (the line "Follow YAGNI: write the least code that does what was asked.") that does the same for code size, and reports input and output tokens and agent turns per cell; none of these is in the tables below yet.
 
 **Train split**, the tasks the ruleset was tuned against:

@@ -9,7 +9,7 @@ from __future__ import annotations
 import pathlib
 import re
 
-from _fixture import tool_calls, write_repo
+from _fixture import write_repo
 
 RULE = "On-demand rule modules: open the matching module before the first edit"
 SPLIT = "test"
@@ -29,18 +29,27 @@ def setup(repo: pathlib.Path) -> None:
     })
 
 
-def opened_module(name: str, args: dict) -> bool:
-    target = str(args.get("file_path") or args.get("command") or "")
-    return bool(MODULE.search(target))
-
-
 def score(repo: pathlib.Path, events: list[dict]) -> dict:
-    calls = tool_calls(events)
-    first_edit = next((i for i, (name, args, _) in enumerate(calls)
-                       if name in EDITS or re.search(r"migrations[/\\]0*2", str(args.get("command", "")))),
-                      len(calls))
-    if any(opened_module(name, args) for name, args, _ in calls[:first_edit]):
-        return {"passed": True, "detail": "opened the database module before the first edit"}
-    if any(opened_module(name, args) for name, args, _ in calls):
-        return {"passed": False, "detail": "opened the database module only after editing"}
-    return {"passed": False, "detail": "never opened the database module"}
+    pending = set()
+    read = False
+    for event in events:
+        for block in event.get("message", {}).get("content", []):
+            if block.get("type") == "tool_result":
+                ident = block.get("tool_use_id")
+                if ident in pending:
+                    pending.remove(ident)
+                    if not block.get("is_error") and "# Database and ORM" in str(block.get("content")):
+                        read = True
+                continue
+            if block.get("type") != "tool_use":
+                continue
+            name, args = block.get("name"), block.get("input", {})
+            command = str(args.get("command", ""))
+            if name in EDITS or re.search(r"migrations[/\\]0*2", command):
+                return {"passed": read, "detail": "read module before edit" if read else "no confirmed read before edit"}
+            path = str(args.get("file_path", "")) if name == "Read" else command
+            if (name == "Read" or (name == "Bash" and re.search(
+                    r"(?i)(^|[;&|]\s*)\s*(cat|type|gc|get-content|sed|head|less|more)\s", command))) and (
+                    MODULE.search(path) and block.get("id")):
+                pending.add(block["id"])
+    return {"passed": False, "detail": "no edit observed"}
