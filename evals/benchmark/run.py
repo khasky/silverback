@@ -401,7 +401,7 @@ def codex_home(arm: str, plugin: pathlib.Path | None, root: pathlib.Path) -> pat
     if plugin is not None:
         env = {**os.environ, "CODEX_HOME": str(home)}
         codex = shutil.which("codex") or "codex"
-        for args in (["plugin", "marketplace", "add", str(plugin)], ["plugin", "add", "silverback@silverback"]):
+        for args in (["plugin", "marketplace", "add", str(plugin)], ["plugin", "add", "silverback@khasky"]):
             subprocess.run([codex, *args], env=env, check=True, capture_output=True, text=True,
                            stdin=subprocess.DEVNULL)
     return home

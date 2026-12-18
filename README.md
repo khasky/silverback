@@ -29,16 +29,16 @@ Plugin manifests live in `.claude-plugin/`, `.codex-plugin/`, `.github/plugin/`,
 
 ## Install as a plugin
 
-The plugin loads `AGENTS.md` into the agent's instructions; Claude Code, Codex, GitHub Copilot CLI, Qwen Code and Kimi Code also get the [hooks](#hooks). Pick the plugin or the manual import, not both: both put the core in context twice.
+The plugin loads `AGENTS.md` into the agent's instructions; Claude Code, Codex, GitHub Copilot CLI, Qwen Code and Kimi Code also get the [hooks](#hooks). Pick the plugin or the manual import, not both: both put the core in context twice. The `khasky` marketplace also lists [Agent Skills](https://github.com/khasky/agent-skills) (`agent-skills@khasky`), so one `marketplace add` serves both plugins.
 
 | Agent | Install | Update | Uninstall |
 |---|---|---|---|
-| Claude Code | `/plugin marketplace add khasky/silverback`, then `/plugin install silverback@silverback` | `/plugin marketplace update silverback`, or turn on auto-update under `/plugin` → Marketplaces | `/plugin uninstall silverback@silverback` |
-| Codex | `codex plugin marketplace add khasky/silverback`, then `codex plugin add silverback@silverback` | `codex plugin marketplace upgrade silverback`, then the `add` again | `codex plugin remove silverback@silverback` |
+| Claude Code | `/plugin marketplace add khasky/silverback`, then `/plugin install silverback@khasky` | `/plugin marketplace update khasky`, or turn on auto-update under `/plugin` → Marketplaces | `/plugin uninstall silverback@khasky` |
+| Codex | `codex plugin marketplace add khasky/silverback`, then `codex plugin add silverback@khasky` | `codex plugin marketplace upgrade khasky`, then the `add` again | `codex plugin remove silverback@khasky` |
 | Gemini CLI | `gemini extensions install https://github.com/khasky/silverback` (add `--auto-update` to follow the repository) | `gemini extensions update silverback` | `gemini extensions uninstall silverback` |
 | Qwen Code | `qwen extensions install https://github.com/khasky/silverback` | `qwen extensions update silverback` | `qwen extensions uninstall silverback` |
 | Kimi Code | `/plugins install https://github.com/khasky/silverback/tree/main`, then `/reload` | Reinstall from the same URL, then `/reload` | `/plugins remove silverback` |
-| GitHub Copilot CLI | `copilot plugin marketplace add khasky/silverback`, then `copilot plugin install silverback@silverback` | `copilot plugin update silverback` | `copilot plugin uninstall silverback` |
+| GitHub Copilot CLI | `copilot plugin marketplace add khasky/silverback`, then `copilot plugin install silverback@khasky` | `copilot plugin update silverback` | `copilot plugin uninstall silverback` |
 
 ## Hooks
 
@@ -175,12 +175,12 @@ In the published run on the held-out test split, with 40 trap tasks per arm, thi
 
 ## Related
 
-- [Awesome Agent Skills](https://github.com/khasky/awesome-agent-skills): portable `SKILL.md` skills for code review, debugging, security and leak audits, code and text cleanup.
+- [Agent Skills](https://github.com/khasky/agent-skills): portable `SKILL.md` skills for code review, debugging, security and leak audits, code and text cleanup.
 - [Agent MCP Integrations](https://github.com/khasky/agent-mcp-integrations): MCP servers that connect agents to browsers, cloud, databases, infra and domain APIs.
 - [Claude Code Token Optimization](https://github.com/khasky/claude-code-token-optimization): tools that cut token use, such as code navigation, structural search, documentation lookup and output compression.
 - [Claude Code Security Audit](https://github.com/khasky/claude-code-security-audit): a layered security-audit workflow with deep audits, continuous guardrails and scanners.
 
-A rule is a standing constraint the agent honors unasked; a skill is a procedure you invoke. `rules/code-review.md` here sets the bar a review must meet, and the `awesome-code-review` skill runs the review.
+A rule is a standing constraint the agent honors unasked; a skill is a procedure you invoke. `rules/code-review.md` here sets the bar a review must meet, and the `code-review` skill runs the review.
 
 ## Contributing
 

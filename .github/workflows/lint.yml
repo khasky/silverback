@@ -65,10 +65,10 @@ jobs:
         run: |
           claude plugin validate .
           claude plugin marketplace add ./
-          claude plugin install silverback@silverback
+          claude plugin install silverback@khasky
           claude plugin list | tee list.txt
           # 2.1.351 lists Version, Read from and Scope before Status.
-          grep -A5 'silverback@silverback' list.txt | grep -q 'enabled'
+          grep -A5 'silverback@khasky' list.txt | grep -q 'enabled'
 
       - name: Codex
         env:
@@ -76,9 +76,9 @@ jobs:
         run: |
           mkdir -p "$CODEX_HOME"
           codex plugin marketplace add ./
-          codex plugin add silverback@silverback
+          codex plugin add silverback@khasky
           codex plugin list | tee list.txt
-          grep 'silverback@silverback' list.txt | grep -q 'installed, enabled'
+          grep 'silverback@khasky' list.txt | grep -q 'installed, enabled'
 
       - name: Check installed files and probe Claude Code and Codex hooks
         run: python3 scripts/doctor.py

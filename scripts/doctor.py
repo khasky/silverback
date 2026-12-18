@@ -14,7 +14,7 @@ import threading
 
 from checks.runtime import FIXTURE_ENV, ROOT, find_bash
 
-PLUGIN = "silverback@silverback"
+PLUGIN = "silverback@khasky"
 
 
 def trust(codex, env):
@@ -92,7 +92,7 @@ def check(name, installed):
                 raise SystemExit("Inspect Settings > Hooks or /hooks before relying on Silverback")
         if installed:
             return
-        cache = root / "plugins/cache/silverback/silverback"
+        cache = root / "plugins/cache/khasky/silverback"
         plugin = next(p for p in cache.iterdir() if (p / "AGENTS.md").is_file())
         for source in [ROOT / "AGENTS.md", *(ROOT / "hooks").glob("*"), *(ROOT / "rules").glob("*.md")]:
             if (plugin / source.relative_to(ROOT)).read_bytes() != source.read_bytes():

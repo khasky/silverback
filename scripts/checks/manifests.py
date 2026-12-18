@@ -31,9 +31,16 @@ def plugin_manifests_resolve() -> list[str]:
                              ("gemini-extension.json", gemini), ("qwen-extension.json", qwen)):
         if manifest.get("name") != "silverback":
             found.append(f"{source} name is {manifest.get('name')!r}")
-    entries = [p.get("name") for p in market.get("plugins", [])]
-    if entries != [plugin.get("name")]:
-        found.append(f"marketplace.json lists {entries}, expected [{plugin.get('name')!r}]")
+    # Both khasky repositories declare the same marketplace with the same two
+    # plugins, this one from the checkout and Agent Skills by url: two
+    # marketplaces of one name cannot be added side by side, so each has to
+    # offer everything the other does.
+    skills = {"source": "url", "url": "https://github.com/khasky/agent-skills.git"}
+    if market.get("name") != "khasky":
+        found.append(f"marketplace.json is named {market.get('name')!r}, expected 'khasky'")
+    entries = {p.get("name"): p.get("source") for p in market.get("plugins", [])}
+    if entries != {plugin.get("name"): "./", "agent-skills": skills}:
+        found.append(f"marketplace.json lists {entries}, expected {plugin.get('name')!r} from './' and 'agent-skills' from {skills['url']}")
     for key in ("description", "license"):
         if not plugin.get(key):
             found.append(f"plugin.json is missing {key}")
