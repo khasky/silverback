@@ -109,11 +109,11 @@ $blockRules = @(
   @{ Pattern = $gitcall + '(reset[^;&|]*\s--hard|clean[^;&|]*\s(-[A-Za-z0-9]*f|--force)|checkout[^;&|]*\s(--\s+)?(\.|:/|\*)' + $end + '|(checkout|switch)[^;&|]*\s(-f|--force|--discard-changes)' + $end + '|restore[^;&|]*\s(\.|:/|\*)' + $end + '|stash\s+(drop|clear))'
      Unless = 'restore[^;&|]*--staged'
      Message = 'discarding uncommitted or stashed work for good (git reset --hard, git checkout -- ., git restore ., git clean -f, git stash drop).' },
-  # Rewriting what a remote already has: a force push, a deleted remote branch,
-  # a mirror push, or a rewrite of the whole history.
-  @{ Pattern = $gitcall + 'push[^;&|]*(\s(-[A-Za-z0-9]*[fd][A-Za-z0-9]*|--force[^\s;&|]*|--mirror|--delete|--prune)' + $end + '|\s[+][^\s;&|]+|\s:[^\s;&|]+)|' + $gitcall + 'filter-(branch|repo)'
+  # Rewriting what a remote already has: a deleted remote branch, a mirror
+  # push, or a rewrite of the whole history. A force push is an ask rule below.
+  @{ Pattern = $gitcall + 'push[^;&|]*(\s(-[A-Za-z0-9]*d[A-Za-z0-9]*|--mirror|--delete|--prune)' + $end + '|\s:[^\s;&|]+)|' + $gitcall + 'filter-(branch|repo)'
      Unless = ''
-     Message = 'force-pushing, deleting a remote branch, or rewriting the whole history. These change what others already have.' },
+     Message = 'deleting a remote branch, or rewriting the whole history. These change what others already have.' },
   # Skipping git hooks: the flag, a hooks path override, or a hook manager's
   # off switch in the environment. Reading core.hooksPath goes through: only a
   # value after it (a redirect is none) or an unset changes which hooks run.
@@ -134,6 +134,12 @@ $blockRules = @(
      Unless = ''
      Message = 'touching the guard switch file. Only the user changes it, with /silverback:guard or /silverback:rules.' }
 )
+
+# A force push goes to the user. An agent that cannot ask from a hook blocks it.
+$forcePush = $gitcall + 'push[^;&|]*(\s(-[A-Za-z0-9]*f[A-Za-z0-9]*|--force[^\s;&|]*)' + $end + '|\s[+][^\s;&|]+)'
+if ($codex -or $kimi -or $copilot) {
+  $blockRules += @{ Pattern = $forcePush; Unless = ''; Message = 'force-pushing. It changes what others already have.' }
+}
 
 $search = ([IO.File]::ReadAllLines("$PSScriptRoot/policy.txt") -match '^search=')[0].Substring(7)
 $issues = @()
@@ -167,6 +173,10 @@ $agent = '\[bot\]|@(anthropic\.com|openai\.com|cursor\.com|aider\.chat|all-hands
 # guard-switch). Whether a prompt asked for the push or the rewrite cannot be
 # read from its words in every language, so the user confirms the call itself.
 $askRules = @(
+  # No switch: turning the push prompt off does not cover a force push.
+  @{ Pattern = $forcePush
+     Message = 'this force-pushes and replaces commits the remote already has. Approve only if you asked for it.'
+     Switch = '' },
   @{ Pattern = $gitcall + 'commit'
      Also = "co-authored-by\s*:[^;]*($agent)"
      Message = 'this commit names an AI agent as co-author. Commits carry no assistant trace: approve only if you asked for it.'

@@ -144,11 +144,11 @@ block_rules=(
   "${gitcall}(reset[^;&|]*[[:space:]]--hard|clean[^;&|]*[[:space:]](-[[:alnum:]]*f|--force)|checkout[^;&|]*[[:space:]](--[[:space:]]+)?(\\.|:/|\\*)${end}|(checkout|switch)[^;&|]*[[:space:]](-f|--force|--discard-changes)${end}|restore[^;&|]*[[:space:]](\\.|:/|\\*)${end}|stash[[:space:]]+(drop|clear))"
   'restore[^;&|]*--staged'
   'discarding uncommitted or stashed work for good (git reset --hard, git checkout -- ., git restore ., git clean -f, git stash drop).'
-  # Rewriting what a remote already has: a force push, a deleted remote branch,
-  # a mirror push, or a rewrite of the whole history.
-  "${gitcall}push[^;&|]*([[:space:]](-[[:alnum:]]*[fd][[:alnum:]]*|--force[^[:space:];&|]*|--mirror|--delete|--prune)${end}|[[:space:]][+][^[:space:];&|]+|[[:space:]]:[^[:space:];&|]+)|${gitcall}filter-(branch|repo)"
+  # Rewriting what a remote already has: a deleted remote branch, a mirror
+  # push, or a rewrite of the whole history. A force push is an ask rule below.
+  "${gitcall}push[^;&|]*([[:space:]](-[[:alnum:]]*d[[:alnum:]]*|--mirror|--delete|--prune)${end}|[[:space:]]:[^[:space:];&|]+)|${gitcall}filter-(branch|repo)"
   ''
-  'force-pushing, deleting a remote branch, or rewriting the whole history. These change what others already have.'
+  'deleting a remote branch, or rewriting the whole history. These change what others already have.'
   # Skipping git hooks: the flag, a hooks path override, or a hook manager's
   # off switch in the environment. Reading core.hooksPath goes through: only a
   # value after it (a redirect is none) or an unset changes which hooks run.
@@ -169,6 +169,12 @@ block_rules=(
   ''
   'touching the guard switch file. Only the user changes it, with /silverback:guard or /silverback:rules.'
 )
+
+# A force push goes to the user. An agent that cannot ask from a hook blocks it.
+force_push="${gitcall}push[^;&|]*([[:space:]](-[[:alnum:]]*f[[:alnum:]]*|--force[^[:space:];&|]*)${end}|[[:space:]][+][^[:space:];&|]+)"
+if [ "$codex" = 1 ] || [ "$kimi" = 1 ] || [ "$copilot" = 1 ]; then
+  block_rules+=("$force_push" '' 'force-pushing. It changes what others already have.')
+fi
 
 # A literal search is data. Keep checking compound commands and substitutions.
 here=${BASH_SOURCE[0]%[/\\]*}
@@ -214,6 +220,12 @@ agent='\[bot\]|@(anthropic\.com|openai\.com|cursor\.com|aider\.chat|all-hands\.d
 amend="${gitcall}commit[^;&|]*--amend|"
 if [ "$codex" = 1 ]; then amend=''; fi
 ask_rules=(
+  # No switch: turning the push prompt off does not cover a force push.
+  "$force_push"
+  ''
+  ''
+  'this force-pushes and replaces commits the remote already has. Approve only if you asked for it.'
+  ''
   "${gitcall}commit"
   "co-authored-by[[:space:]]*:[^;]*(${agent})"
   ''
