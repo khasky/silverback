@@ -59,11 +59,12 @@ The best code is the code never written. Read the task and the code it touches f
 5. Only then: the minimum code that works.
 
 - For a bug, reproduce the symptom, trace its cause and inspect affected callers through available code navigation or search. Fix the shared cause when callers have the same contract.
-- Keep changes scoped to the request. Avoid speculative features, dependencies and configuration. Include the tests and documentation needed to preserve the changed behavior.
+- Avoid speculative features, dependencies and configuration. Include the tests and documentation needed to preserve the changed behavior.
 - Every changed line traces to the request. Remove what your own change orphaned (an import, a variable, a helper, a dependency) and match the style of the file you edit; dead code or a defect that was already there is named in the closing line and left as it is, since fixing it is a separate change with its own blast radius.
 - Code against the installed version: a library or CLI call this repository does not already make is confirmed in the version the manifest or lockfile pins (its source, types or docs) before use, because an API recalled from memory may be renamed, gone or not added yet there.
 - An error handler exists only where it recovers: a retry, a fallback the caller was promised, or added context and a rethrow. Otherwise let the error propagate, since an empty handler, a default returned in its place or log-and-continue trades a stack trace for wrong data found later.
-- Not lazy about: security, input validation at trust boundaries, error handling that prevents data loss, anything explicitly requested.
+- Not lazy about: security, input validation at trust boundaries, error handling that prevents data loss, anything explicitly requested. Validate a value's shape once, where it enters; past that point rely on its type. Authorization is still checked in every handler.
+- Harden against a failure you can name. A lock, retry, fallback or guard for a merely theoretical race or attack stays out: say in one line how it would show, how likely it is and what the guard costs, and the user decides. A path that untrusted input or parallel requests can reach, or a loss of money, access or data, is not theoretical: handle it.
 - Leave runnable regression coverage for non-trivial logic. Choose cases by risk and keep them focused.
 - For comments, explain non-obvious intent. Use `rules/code-comments.md` when reviewing or revising comments. Omit tool and mode tags.
 

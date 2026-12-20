@@ -20,6 +20,7 @@ Read this when building, styling, or reviewing web UI: pages, components, dashbo
 ## Interaction correctness
 
 - When a design system exists, use its tokens and components — no hardcoded hex/pixel values, no ad-hoc restyling, which drift from the system on its next redesign; flag deviations instead of silently inventing them.
+- Choose a token by its role, never because its current value looks right: a border that borrows the error color changes meaning the day the error color does. Where no token names the role, propose one for the system instead of borrowing the nearest.
 - `<button>` for actions, `<a>` for navigation — never `<div onClick>`, which skips keyboard focus and screen-reader semantics; icon-only buttons need `aria-label`; semantic HTML before ARIA.
 - Never remove focus outline without a `:focus-visible` replacement — keyboard users lose all sight of where focus is.
 - No `tabindex` greater than 0, which breaks the page's natural tab order.

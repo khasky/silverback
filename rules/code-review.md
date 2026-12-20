@@ -27,7 +27,7 @@ Read this when reviewing a diff or PR, deciding whether a change needs review, o
 - Architecture findings get names: boundary drift (UI reaching into DB, domain types leaking transport shapes) and one-way doors (schema choices, public API shapes, persisted formats — anything expensive to reverse) are called out explicitly, reversibility stated.
 - Diff touches a cache → check the key encodes every variable the value depends on; a cache key missing one input serves user A's data to user B (`rules/caching.md`).
 - Review the diff, not the repository: a defect the change introduced is a finding, a pre-existing one is a separate note the author can decline. Neither is a demand for rigor the rest of the codebase doesn't carry — validation and comment density the surrounding files never had is a proposal, not a blocker.
-- "This might break something elsewhere" is not a finding until you name the code it breaks. Speculation costs the author the search you skipped.
+- "This might break something elsewhere" is not a finding until you name the code it breaks. The same holds for a race or a vulnerability: name the sequence of events or the input that reaches it. Speculation costs the author the search you skipped.
 - Before reporting a finding, try to disprove it against the code and drop it if it folds. What survives goes out with its confidence; the low-confidence tail stays out of the report.
 - Leave out what a formatter or linter would catch or fix: style the repository's tooling enforces is not review material. Spend the review on what tooling cannot reach.
 - Deterministic checks run first: tests, typecheck, lint and schema checks give a verdict, and review (human, subagent or model judge) adds to them, never stands in for one that could run. A check that could not run is reported as not run, never covered by reading the code.
@@ -62,7 +62,7 @@ Read this when reviewing a diff or PR, deciding whether a change needs review, o
 
 - Read all feedback without reacting; verify each claim against the codebase before implementing — reviewers can lack context, and bots miscount (check a bot's claimed finding count against what you actually fetched).
 - Clarify ambiguous feedback before acting on it. Continue independent, authorized work and verify each change.
-- YAGNI check on suggestions: confirm the suggested thing is actually used or needed before building it.
+- YAGNI check on suggestions: confirm the suggested thing is actually used or needed before building it. A suggested lock, retry or guard needs a sequence of events or an input that reaches the failure; where you find none, decline it with that reason (core Coding rule on hardening).
 - Process in severity order; never skip CRITICAL/HIGH without explicit approval. Every comment gets a reply: a fix, evidence-based pushback, or a question.
 - Functional fixes commit separately from cosmetic ones where they sit in different files, so the functional diff reviews, bisects and reverts on its own; one file holding both stays one commit (`rules/commit-messages.md`).
 - Acknowledge factually ("Fixed in <location>"), no thanks or praise; retract your own pushback the same way ("You were right — checked X, it does Y").

@@ -27,7 +27,7 @@ Read a module only when its trigger matches the task. Resolve it relative to thi
 - `rules/public-api-design.md`: designing or evolving APIs, schemas, generated clients or contract packages.
 - `rules/resilience.md`: calls to other services: timeouts, retries, circuit breakers.
 - `rules/rate-limiting.md`: rate limiters and quotas.
-- `rules/deployment.md`: shipping to a running environment, release branches, build artifacts, infrastructure definitions.
+- `rules/deployment.md`: shipping to a running environment, deciding on a feature flag, release branches, build artifacts, infrastructure definitions.
 - `rules/shell-scripts.md`: shell scripts beyond a one-liner.
 - `rules/ci-cd-security.md`: CI workflows, release automation and local Git hooks.
 - `rules/monorepo.md`: a repository holding several packages built together.
