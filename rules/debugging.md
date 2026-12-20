@@ -13,6 +13,7 @@ Read this when a fix has failed twice, the same error keeps returning, a debuggi
 - For a regression with a known-good revision, consider automated bisection in an authorized isolated checkout with a deterministic reproducer. Protect the user's working tree.
 - Before the fix, search history for the symptom (`git log -S<symbol>`, `git log --grep=<error>`): an earlier fix of the same symptom, a reverted one above all, says what was already tried and why it failed.
 - Search for an error by its exact text, without your suspected cause appended: "<error> <my theory>" returns the threads where that theory was the answer and hides the ones where it was not.
+- Two fixes that failed the same check usually share an assumption. Before a third attempt, write in one sentence what both took for granted (the value is fresh here, this handler runs once, the fault is in this module) and test that sentence directly with a probe or a search. A third fix built on the same untested assumption fails for the same reason as the first two.
 - Repeated failures call for a different diagnostic method. Stop when the next step requires authorization, unavailable evidence or a material design decision. Report what each attempt ruled out.
 - For unattended work, record the blocker, preserve the remaining budget and continue independent tasks.
 - Use available tools instead of asking the user to debug manually; no "environment issue" claims without evidence.
