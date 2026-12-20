@@ -85,7 +85,9 @@ def check(name, installed):
         if name == "codex":
             hooks = trust(cli, env)
             manifest = json.loads((ROOT / "hooks/plugin-hooks.json").read_text(encoding="utf-8"))
-            expected = sum(len(group["hooks"]) for groups in manifest["hooks"].values() for group in groups)
+            # Codex has no PostToolUseFailure event and skips its registration.
+            expected = sum(len(group["hooks"]) for event, groups in manifest["hooks"].items()
+                           if event != "PostToolUseFailure" for group in groups)
             if len(hooks) != expected:
                 raise SystemExit(f"expected {expected} registrations, got {len(hooks)}")
             if installed and any(h["trustStatus"] != "trusted" or not h["enabled"] for h in hooks):

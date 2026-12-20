@@ -1,6 +1,7 @@
 # PowerShell twin of guard-files.sh for agents that run Windows hooks through
 # PowerShell (Codex): the same paths, the same messages. scripts/lint.py runs
 # both scripts against the same edits.
+param([string]$Mode)
 $ErrorActionPreference = 'Stop'
 
 $raw = [Console]::In.ReadToEnd()
@@ -34,6 +35,19 @@ foreach ($line in [IO.File]::ReadAllLines("$PSScriptRoot/policy.txt")) {
   $key, $value = $line -split '=', 2
   if ($key -in 'memory','git','agents') { $kinds[$key] = $value }
   if ($key -eq 'own') { $own = $value }
+  if ($key -eq 'secret') { $secret = $value }
+  if ($key -eq 'template') { $template = $value }
+}
+# "read" guards the read tools instead (see guard-files.sh).
+if ($Mode -eq 'read') {
+  if ($parsed.tool_name -eq 'Grep' -and $toolInput.output_mode -ne 'content') { exit 0 }
+  foreach ($path in $paths) {
+    if ($path -match $secret -and $path -notmatch $template) {
+      [Console]::Error.WriteLine("Blocked by the silverback guard: reading a secrets file ($path). Its content enters the transcript: list the variable names (cut -d= -f1 .env) or test that the one the task needs is set. The user makes an edit to it.")
+      exit 2
+    }
+  }
+  exit 0
 }
 function Get-GuardPath([string]$Value) {
   # Windows may expand the script root but leave an 8.3 alias in the edit payload.
@@ -89,6 +103,10 @@ if ($raw -match '"client_type"\s*:\s*"kimi') {
   $decision = 'deny'
   $message += " Codex cannot ask for approval, so the edit is blocked: the user makes it."
   if ($kind) { $message = $message.TrimEnd('.') + ", or turns this check off with /silverback:guard $kind off." }
+} elseif ($env:CLAUDE_CODE_REMOTE -ceq 'true') {
+  # A prompt in a cloud session waits for a user who left (see guard.ps1).
+  $decision = 'deny'
+  $message += ' Nobody answers prompts in a cloud session, so the edit is blocked: go on without it and name it in the report for the user to make.'
 }
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 # Copilot CLI (its hooks file sets SILVERBACK_AGENT) reads top-level fields.

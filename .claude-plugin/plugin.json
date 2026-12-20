@@ -20,8 +20,14 @@
     },
     "delete": {
       "type": "boolean",
-      "title": "Ask before a recursive delete",
-      "description": "Hand rm -r, Remove-Item -Recurse and the like to you to approve. A /silverback:guard delete setting overrides this.",
+      "title": "Ask before a recursive delete or discarded changes",
+      "description": "Hand rm -r, Remove-Item -Recurse, git restore <file> and the like to you to approve. A /silverback:guard delete setting overrides this.",
+      "default": true
+    },
+    "publish": {
+      "type": "boolean",
+      "title": "Ask before a publish or a merge",
+      "description": "Hand npm publish, gh pr merge, terraform destroy and the like to you to approve. A /silverback:guard publish setting overrides this.",
       "default": true
     },
     "history": {
@@ -57,7 +63,7 @@
     "verify": {
       "type": "string",
       "title": "Verification check",
-      "description": "on: send back a turn that edited files and ran no check. observe: log it to ~/.silverback/verify.log instead. off: neither. A /silverback:guard verify setting overrides this.",
+      "description": "on: send back a turn that edited files and ran no check. project: in a cloud session run the repository's scripts/check.sh instead. observe: log it to ~/.silverback/verify.log instead. off: neither. A /silverback:guard verify setting overrides this.",
       "default": "on"
     },
     "rules": {

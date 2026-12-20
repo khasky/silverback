@@ -46,6 +46,8 @@ Read this when reviewing a diff or PR, deciding whether a change needs review, o
 - MEDIUM: note for this cycle.
 - LOW: optional polish.
 - Approve only with zero CRITICAL/HIGH findings.
+- Report at most five LOW findings and give the number left out: a longer list hides the finding that matters and trains the author to skim.
+- From the second round on, report only CRITICAL and HIGH, in the hunks changed since: a fresh reading always finds another nit, so a loop that waits for none never ends. A third round that still finds a blocker goes to the user, since the approach is then in question, not the line.
 - Disputed feedback: evidence-based pushback only — re-check against the code first, then agree with evidence or object with reasoning.
 
 ## Review comment format

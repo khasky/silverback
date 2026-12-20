@@ -7,6 +7,11 @@ trigger: model_decision
 
 Read this when the agent works unattended across many iterations: a loop, a scheduled routine, a daemon-driven session, or work handed from one session to the next.
 
+- Before launch, four things exist, because nobody is there to add them later:
+  - One command that decides "done" from a fresh clone, starts its own services and exits non-zero on any failure (`scripts/check.sh`, for example). See it fail on a broken tree once, or it has proven nothing.
+  - Deny rules in the agent's permission settings for what must not happen, since a question has no one to answer it: force pushes, publishing, reading secrets, and edits to the check, the acceptance tests and the settings themselves.
+  - Credentials that can do only this job: short-lived, scoped to one repository or test account, no production access. A deny rule matches command text and misses a rephrased command; a key without the permission does not.
+  - A protected default branch, so the run ends in a pull request that a person merges.
 - One state file carries everything between iterations, with a fixed section skeleton the next iteration can rely on. It lives in the working directory or the run's own folder, not in the agent's persistent memory, which is a core Ask-first write. An iteration that ends without rewriting it produced nothing its successor can use.
 - Each iteration starts from an empty context: no decision, dead end, or open question survives except what the state file records. Anything worth not rediscovering goes in the file, including the options already ruled out and why.
 - Every entry in the state file names its source: a command this run executed and its result, the user's instruction, or an assumption. A measured fact and a guess written in the same sentence shape look alike to the next iteration, which then builds on both (core Verification: an inherited claim is not evidence).

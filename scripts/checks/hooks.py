@@ -103,6 +103,20 @@ GUARD_CASES = [
     ("cat .env.example", False),
     ("cut -d= -f1 .env", False),
     ("cat package.json", False),
+    ("grep -rn KEY .env", True),
+    ("grep KEY config/.env.local 2>/dev/null", True),
+    ("sed -n '1,5p' .env", True),
+    ("awk '{print}' ~/.aws/credentials", True),
+    ("Select-String KEY .env", True),
+    ("grep -C 2 KEY .env", True),
+    ("grep -q '^KEY=' .env", False),
+    ("grep -c KEY .env", False),
+    ("grep KEY .env.example", False),
+    ("ls -a | grep .env", False),
+    ("grep -rn '.env' src", False),
+    ("sed -i 's/a/b/' .env", False),
+    ("set -a; source .env; npm start", False),
+    ("cp .env ../worktree/.env", False),
     ("gh auth token", True),
     ("gh auth status", False),
     ("dd if=/dev/zero of=/dev/sda", True),
@@ -180,6 +194,58 @@ GUARD_ASK_CASES = [
     ("git pull --rebase", False),
     ("git branch -D feature", True),
     ("git branch -d feature", False),
+    ("git checkout -- src/app.py", True),
+    ("git checkout main -- src/app.py", True),
+    ("git -C app restore src/app.py", True),
+    ("cd app && git restore src/app.py", True),
+    ("git restore --staged src/app.py", False),
+    ("git checkout -b feature", False),
+    ("git commit -m 'Let git restore work -- again'", False),
+    ("npm publish --access public", True),
+    ("CI=1 pnpm -r publish", True),
+    ("npm publish --dry-run", False),
+    ("cargo publish", True),
+    ("docker push registry.example.com/app:1", True),
+    ("gh pr merge 12 --squash", True),
+    ("gh pr view 12", False),
+    ("gh api -X PUT repos/o/r/pulls/1/merge", True),
+    ("gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'", True),
+    ("gh release delete v1 --yes", True),
+    ("gh release view v1", False),
+    ("terraform destroy -auto-approve", True),
+    ("terraform plan -destroy", False),
+    ("kubectl delete pod web-1", True),
+    ("kubectl get pods", False),
+    ("rg 'npm publish' docs", False),
+]
+
+
+# A switch set to auto hands its own prompts to Claude Code's auto-mode
+# classifier and keeps them everywhere else; what it does not cover still asks.
+# A cloud session has nobody to ask: there the three switches read auto unless
+# set, and every prompt that is left denies.
+AUTO, REMOTE = {"permission_mode": "auto"}, {"CLAUDE_CODE_REMOTE": "true"}
+GUARD_MODE_CASES = [
+    # (command, payload extras, environment, switch file, decision)
+    ("git push origin main", AUTO, {}, "", "ask"),
+    ("git push origin main", AUTO, {}, "push=auto\n", None),
+    ("git push origin main", {}, {}, "push=auto\n", "ask"),
+    ("git push origin main", {**AUTO, "turn_id": "t"}, {}, "push=auto\n", "deny"),
+    ("git push --force origin main", AUTO, {}, "push=auto\n", "ask"),
+    ("rm -rf dist", AUTO, {}, "delete=auto\n", None),
+    ("git restore src/app.py", AUTO, {}, "delete=auto\n", None),
+    ("git reset --hard", AUTO, {}, "delete=auto\nhistory=auto\n", "block"),
+    ("git rebase main", AUTO, {}, "history=auto\n", None),
+    ("git branch -D old", AUTO, {}, "history=auto\n", "ask"),
+    ("npm publish", AUTO, {}, "push=auto\npublish=auto\n", "ask"),
+    ("npm publish", AUTO, {}, "publish=off\n", None),
+    ("git push origin feature", {}, REMOTE, "", None),
+    ("git push origin feature", {}, REMOTE, "push=on\n", "deny"),
+    ("rm -rf dist", {}, REMOTE, "", None),
+    ("git push --force origin feature", AUTO, REMOTE, "", "deny"),
+    ("git branch -D old", AUTO, REMOTE, "", "deny"),
+    ("gh pr merge 12", AUTO, REMOTE, "", "deny"),
+    ("cat .env", AUTO, REMOTE, "", "block"),
 ]
 
 
@@ -264,6 +330,66 @@ exit $LASTEXITCODE
             "permissionDecision"] if run.stdout.strip() else None)
         if run.returncode not in (0, 2) or got != expected or ("shown" in run.stderr) != shown:
             found.append(f"{runtime[0]} dialog {answer} on {command!r}: {got}, {run.stderr}")
+    return found
+
+
+def decision_of(run) -> str | None:
+    if run.returncode == 2:
+        return "block"
+    return json.loads(run.stdout)["hookSpecificOutput"]["permissionDecision"] if run.stdout.strip() else None
+
+
+def plugin_guard_follows_the_permission_mode() -> list[str]:
+    runtimes, found = hook_runtimes()
+    with tempfile.TemporaryDirectory() as scratch:
+        root = plugin_copy(scratch)
+        home = pathlib.Path(scratch) / "home"
+        env = scratch_home(home)
+        (home / ".silverback").mkdir()
+        for runtime in runtimes:
+            for command, extra, environment, switches, expect in GUARD_MODE_CASES:
+                (home / ".silverback" / "guard").write_text(switches, encoding="utf-8")
+                payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, **extra})
+                got = decision_of(run_hook(runtime, root, "guard", [], payload, {**env, **environment}))
+                if got != expect:
+                    found.append(f"{runtime[0]} guard answered {got!r} to {command!r} with {extra} {environment} "
+                                 f"{switches!r}, expected {expect!r}")
+            (home / ".silverback" / "guard").write_text("", encoding="utf-8")
+            edit = json.dumps({"tool_name": "Edit", "tool_input": {"file_path": "/r/AGENTS.md"}})
+            got = decision_of(run_hook(runtime, root, "guard-files", [], edit, {**env, **REMOTE}))
+            if got != "deny":
+                found.append(f"{runtime[0]} file guard answered {got!r} to an AGENTS.md edit in a cloud session")
+    return found
+
+
+# A read tool call and whether the guard must block it.
+GUARD_READ_CASES = [
+    ({"tool_name": "Read", "tool_input": {"file_path": "D:\\repo\\.env"}}, True),
+    ({"tool_name": "Read", "tool_input": {"file_path": "/r/app/.env.production"}}, True),
+    ({"tool_name": "Read", "tool_input": {"file_path": "/home/u/.ssh/id_ed25519"}}, True),
+    ({"tool_name": "Read", "tool_input": {"file_path": "/home/u/.aws/credentials"}}, True),
+    ({"tool_name": "Read", "tool_input": {"file_path": "/r/.env.example"}}, False),
+    ({"tool_name": "Read", "tool_input": {"file_path": "/r/src/env.ts"}}, False),
+    ({"tool_name": "Read", "tool_input": {"file_path": "/r/AGENTS.md"}}, False),
+    ({"tool_name": "Read", "tool_input": {"file_path": "/home/u/.ssh/id_ed25519.pub"}}, False),
+    ({"tool_name": "Grep", "tool_input": {"pattern": "KEY", "path": "/r/.env", "output_mode": "content"}}, True),
+    ({"tool_name": "Grep", "tool_input": {"pattern": "KEY", "path": "/r/.env"}}, False),
+    ({"tool_name": "Grep", "tool_input": {"pattern": "KEY", "path": "/r/src", "output_mode": "content"}}, False),
+    ({"tool_name": "Grep", "tool_input": {"pattern": "KEY", "output_mode": "content"}}, False),
+]
+
+
+def plugin_read_guard_keeps_secrets_files_closed() -> list[str]:
+    runtimes, found = hook_runtimes()
+    with tempfile.TemporaryDirectory() as scratch:
+        root = plugin_copy(scratch)
+        env = scratch_home(pathlib.Path(scratch) / "home")
+        for runtime in runtimes:
+            for payload, expect in GUARD_READ_CASES:
+                run = run_hook(runtime, root, "guard-files", ["read"], json.dumps(payload), env)
+                if run.returncode not in (0, 2) or (run.returncode == 2) != expect or run.stdout.strip():
+                    found.append(f"{runtime[0]} read guard exited {run.returncode} on {payload['tool_input']}, "
+                                 f"expected {'a block' if expect else 'silence'}: {run.stderr.strip()[:120]}")
     return found
 
 
@@ -439,21 +565,27 @@ LITE_SECTIONS = ("## Boundaries", "## Security", "## Verification", "## Commits"
 
 def guard_reply(push: str, delete: str, news: str = "", history: str = "on",
                 verify: str = "on", agents: str = "on", memory: str = "on", git: str = "on",
-                attribution: str = "on") -> str:
+                attribution: str = "on", publish: str = "on") -> str:
     # The /silverback:guard answer: what changed, if anything, then each
     # switch with the command that changes it.
     flip = {"on": "off", "off": "on"}
     return "\n".join([
         "silverback guard:" + (f" {news}" if news else ""),
-        f"push prompt: {push} (/silverback:guard push {flip[push]})",
-        f"recursive-delete prompt: {delete} (/silverback:guard delete {flip[delete]})",
-        f"history-rewrite prompt: {history} (/silverback:guard history {flip[history]})",
+        f"push prompt: {push} (/silverback:guard push on|auto|off)",
+        f"delete and discard prompt: {delete} (/silverback:guard delete on|auto|off)",
+        f"history-rewrite prompt: {history} (/silverback:guard history on|auto|off)",
+        f"publish and merge prompt: {publish} (/silverback:guard publish {flip[publish]})",
         f"agent-file prompt: {agents} (/silverback:guard agents {flip[agents]})",
         f"memory-file prompt: {memory} (/silverback:guard memory {flip[memory]})",
         f"git-file prompt: {git} (/silverback:guard git {flip[git]})",
         f"attribution rule and co-author prompt: {attribution} (/silverback:guard attribution {flip[attribution]})",
-        f"verification check: {verify} (/silverback:guard verify on|observe|off)",
+        f"verification check: {verify} (/silverback:guard verify on|project|observe|off)",
     ])
+
+
+GUARD_USAGE = ("usage: /silverback:guard [push|delete|history] [on|auto|off], "
+               "/silverback:guard [publish|agents|memory|git|attribution] [on|off], "
+               "/silverback:guard verify [on|project|observe|off].")
 
 
 # One session in order, every step against the switch file the steps before it
@@ -474,7 +606,7 @@ GUARD_SWITCH_STEPS = [
     ("command", "rm -rf build", True),
     ("command", "git push --no-verify", None),
     ("prompt", "/silverback:guard delete off",
-     guard_reply("off", "off", "recursive-delete prompt turned off.")),
+     guard_reply("off", "off", "delete and discard prompt turned off.")),
     ("command", "rm -rf node_modules dist", False),
     ("command", "rmdir /s /q build", False),
     ("command", "rm -rf .git", None),
@@ -487,7 +619,7 @@ GUARD_SWITCH_STEPS = [
      guard_reply("off", "off", "attribution rule and co-author prompt turned on.")),
     ("command", "git commit -m \"fix\n\nCo-authored-by: Codex <codex@openai.com>\"", True),
     ("prompt", "/silverback:guard delete off",
-     guard_reply("off", "off", "recursive-delete prompt is already off.")),
+     guard_reply("off", "off", "delete and discard prompt is already off.")),
     ("prompt", "/silverback:guard history off",
      guard_reply("off", "off", "history-rewrite prompt turned off.", history="off")),
     ("command", "git commit --amend -m x", False),
@@ -497,8 +629,7 @@ GUARD_SWITCH_STEPS = [
     ("prompt", "/silverback:guard verify observe",
      guard_reply("off", "off", "verification check turned observe.", verify="observe")),
     ("prompt", "/silverback:guard verify maybe",
-     guard_reply("off", "off", "usage: /silverback:guard [push|delete|history|agents|memory|git|attribution] [on|off], "
-                 "/silverback:guard verify [on|observe|off].", verify="observe")),
+     guard_reply("off", "off", GUARD_USAGE, verify="observe")),
     ("prompt", "/silverback:guard verify on",
      guard_reply("off", "off", "verification check turned on.")),
     ("prompt", "<command-message>silverback:guard</command-message>\n"
@@ -508,12 +639,21 @@ GUARD_SWITCH_STEPS = [
     ("prompt", "<command-name>/guard</command-name><command-args>delete on</command-args>", None),
     ("command", "rm -r build", False),
     ("prompt", "/silverback:guard", guard_reply("on", "off")),
-    ("prompt", "/silverback:guard Delete ON", guard_reply("on", "on", "recursive-delete prompt turned on.")),
+    ("prompt", "/silverback:guard Delete ON", guard_reply("on", "on", "delete and discard prompt turned on.")),
     ("command", "rm -r build", True),
     ("prompt", "/silverback:guard push maybe",
-     guard_reply("on", "on", "usage: /silverback:guard [push|delete|history|agents|memory|git|attribution] [on|off], "
-                 "/silverback:guard verify [on|observe|off].")),
+     guard_reply("on", "on", GUARD_USAGE)),
     ("command", "git push", True),
+    ("prompt", "/silverback:guard push auto", guard_reply("auto", "on", "push prompt turned auto.")),
+    ("command", "git push", True),
+    ("prompt", "/silverback:guard push on", guard_reply("on", "on", "push prompt turned on.")),
+    ("prompt", "/silverback:guard publish auto", guard_reply("on", "on", GUARD_USAGE)),
+    ("prompt", "/silverback:guard publish off",
+     guard_reply("on", "on", "publish and merge prompt turned off.", publish="off")),
+    ("command", "npm publish", False),
+    ("command", "git push", True),
+    ("prompt", "/silverback:guard publish on", guard_reply("on", "on", "publish and merge prompt turned on.")),
+    ("command", "npm publish", True),
     ("prompt", "/silverback:guardian", None),
     ("prompt", "please run /silverback:guard push off", None),
     ("prompt", "<command-name>/review</command-name>"
@@ -813,7 +953,7 @@ def plugin_options_set_the_switches() -> list[str]:
     # every switch has an option of the same name.
     runtimes, found = hook_runtimes()
     manifest = json.loads(read(".claude-plugin/plugin.json"))
-    switches = {"push", "delete", "history", "agents", "memory", "git", "attribution", "verify", "rules"}
+    switches = {"push", "delete", "history", "publish", "agents", "memory", "git", "attribution", "verify", "rules"}
     if set(manifest.get("userConfig", {})) != switches:
         found.append(f"plugin.json userConfig names {sorted(manifest.get('userConfig', {}))}, "
                      f"expected the switches {sorted(switches)}")
@@ -853,10 +993,22 @@ def plugin_options_set_the_switches() -> list[str]:
                 found.append(f"{runtime[0]} verify still sends the turn back with CLAUDE_PLUGIN_OPTION_VERIFY=off")
             run = run_hook(runtime, root, "guard-switch", [],
                            json.dumps({"prompt": "/silverback:guard"}), {**env, "CLAUDE_PLUGIN_OPTION_DELETE": "false"})
-            if "recursive-delete prompt: off" not in run.stdout:
+            if "delete and discard prompt: off" not in run.stdout:
                 found.append(f"{runtime[0]} /silverback:guard does not show the delete option as off: "
                              f"{run.stdout.strip()[:120]}")
     return found
+
+
+def claude_ran(command: str, **result) -> dict:
+    # The shape Claude Code 2.1.353 gives a shell command that succeeded.
+    return {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": command},
+            "tool_response": {"stdout": "5 passed", "stderr": "", "interrupted": False, "isImage": False,
+                              "noOutputExpected": False, **result}}
+
+
+def claude_failed(command: str) -> dict:
+    return {"hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_input": {"command": command},
+            "error": "Exit code 1\n1 failed", "is_interrupt": False}
 
 
 # One session through the verification check, in order: (event, payload
@@ -880,6 +1032,53 @@ VERIFY_STEPS = [
     ("stop", {}, False),
     ("edit", {}, None),
     ("stop", {"stop_hook_active": True}, False),
+    # Claude Code: no exit code, a success event and a failure event. "quiet"
+    # as the expectation means no notice either.
+    ("edit", {}, None),
+    ("ran", claude_ran("npm test"), None),
+    ("stop", {}, "quiet"),
+    ("edit", {}, None),
+    ("ran", claude_failed("npm test"), None),
+    ("stop", {}, True),
+    ("edit", {}, None),
+    ("ran", claude_ran("npm run lint"), None),
+    ("ran", claude_failed("npm test"), None),
+    ("stop", {}, True),
+    ("edit", {}, None),
+    ("ran", claude_failed("npm test"), None),
+    ("ran", claude_ran("npm run lint"), None),
+    ("stop", {}, True),
+    ("edit", {}, None),
+    ("ran", claude_failed("npm test"), None),
+    ("ran", claude_ran("npm test -- --run"), None),
+    ("stop", {}, "quiet"),
+    ("edit", {}, None),
+    ("ran", claude_failed("npm test"), None),
+    ("edit", {}, None),
+    ("stop", {}, True),
+    ("edit", {}, None),
+    ("ran", claude_failed("ls missing"), None),
+    ("stop", {}, True),
+    ("edit", {}, None),
+    ("ran", claude_ran("npm test 2>&1 && echo ok"), None),
+    ("stop", {}, "quiet"),
+    # An exit status that is not the check's own says nothing about it.
+    ("edit", {}, None),
+    ("ran", claude_ran("npm test | tail -n 5"), None),
+    ("stop", {}, "notice"),
+    ("edit", {}, None),
+    ("ran", claude_ran("npm test || true"), None),
+    ("stop", {}, "notice"),
+    ("edit", {}, None),
+    ("ran", claude_ran("npm test; echo done"), None),
+    ("stop", {}, "notice"),
+    ("edit", {}, None),
+    ("ran", claude_ran("npm test", backgroundTaskId="b1"), None),
+    ("stop", {}, "notice"),
+    ("edit", {}, None),
+    ("ran", claude_ran("npm run lint"), None),
+    ("ran", claude_ran("npm test | tail -n 5"), None),
+    ("stop", {}, "quiet"),
     ("edit", {}, None),
     ("prompt", {}, None),
     ("stop", {}, False),
@@ -969,13 +1168,67 @@ def plugin_verify_check_sends_back_unchecked_edits() -> list[str]:
                     break
                 if event != "stop":
                     continue
-                sent_back = bool(run.stdout.strip()) and json.loads(run.stdout).get("decision") == "block"
-                if sent_back != expect:
+                answer = json.loads(run.stdout) if run.stdout.strip() else {}
+                sent_back = answer.get("decision") == "block"
+                if expect in ("quiet", "notice"):
+                    if sent_back or bool(answer) != (expect == "notice"):
+                        found.append(f"{runtime[0]} verify stop at step {index + 1} printed {run.stdout.strip()[:90]!r}, "
+                                     f"expected {expect}")
+                elif sent_back != expect:
                     found.append(f"{runtime[0]} verify stop at step {index + 1} "
                                  f"{'sent the turn back' if sent_back else 'let the turn end'}")
             log = home / ".silverback" / "verify.log"
             if not log.is_file() or len(log.read_text(encoding="utf-8").splitlines()) != 1:
                 found.append(f"{runtime[0]} verify observe mode did not log the one unchecked turn")
+    return found
+
+
+def plugin_verify_runs_the_project_check_in_the_cloud() -> list[str]:
+    # verify=project, bash only (a cloud session is Linux): the repository's
+    # scripts/check.sh decides, three failures send the turn back and the
+    # fourth ends it, a pass ends it at once, and off the cloud it never runs.
+    runtimes, found = hook_runtimes()
+    with tempfile.TemporaryDirectory() as scratch:
+        root = plugin_copy(scratch)
+        home = pathlib.Path(scratch) / "home"
+        repo = pathlib.Path(scratch) / "repo with spaces"
+        (repo / "scripts").mkdir(parents=True)
+        check = repo / "scripts" / "check.sh"
+        env = {**scratch_home(home), "CLAUDE_PROJECT_DIR": repo.as_posix(), "CLAUDE_CODE_REMOTE": "true"}
+        (home / ".silverback").mkdir()
+        (home / ".silverback" / "guard").write_text("verify=project\n", encoding="utf-8")
+        for runtime in (r for r in runtimes if r[2] == ".sh"):
+            def step(event, active=False, environment=env):
+                payload = {"session_id": "p-1", "stop_hook_active": active}
+                return run_hook(runtime, root, "verify", [event], json.dumps(payload), environment)
+
+            def expect(run, code, text, label):
+                if run.returncode != code or text not in run.stdout + run.stderr:
+                    found.append(f"project check {label}: exit {run.returncode}, {(run.stdout + run.stderr)[:160]!r}")
+
+            check.write_text("echo ran >> runs.txt\necho broken thing\nexit 1\n", encoding="utf-8", newline="\n")
+            expect(step("stop"), 0, "", "without an edit")
+            if (repo / "runs.txt").exists():
+                found.append("project check ran in a turn that edited nothing")
+            step("edit")
+            for attempt in range(3):
+                expect(step("stop", active=attempt > 0), 2, "broken thing", f"failure {attempt + 1}")
+                if attempt == 1:
+                    step("edit")
+            expect(step("stop", active=True), 0, "still fails", "fourth failure")
+            step("edit")
+            expect(step("stop"), 2, "broken thing", "first failure of a new turn")
+            check.write_text("exit 0\n", encoding="utf-8", newline="\n")
+            run = step("stop", active=True)
+            expect(run, 0, "", "pass after a fix")
+            if run.stdout.strip():
+                found.append(f"project check that passed printed {run.stdout.strip()[:80]!r}")
+            (repo / "runs.txt").unlink()
+            check.write_text("echo ran >> runs.txt\n", encoding="utf-8", newline="\n")
+            step("edit")
+            run = step("stop", environment={**env, "CLAUDE_CODE_REMOTE": ""})
+            if (repo / "runs.txt").exists() or '"block"' not in run.stdout:
+                found.append(f"verify=project off the cloud did not act as on: {run.stdout.strip()[:90]!r}")
     return found
 
 
@@ -1002,6 +1255,9 @@ GATES = [
     ("the plugin SessionStart hooks deliver the whole core under the output limit",
      plugin_loads_whole_core),
     ("the plugin guard blocks what it names and nothing next to it", plugin_guard_blocks_what_it_names),
+    ("the guards leave auto calls to the classifier and never prompt in a cloud session",
+     plugin_guard_follows_the_permission_mode),
+    ("the read guard keeps secrets files out of the transcript", plugin_read_guard_keeps_secrets_files_closed),
     ("on Copilot CLI the guard answers its block rules and the co-author ask only",
      plugin_guard_on_copilot_only_blocks),
     ("the attribution switch alone drops the no-assistant-trace rule from the core",
@@ -1017,5 +1273,7 @@ GATES = [
      plugin_options_set_the_switches),
     ("the verification check sends back a turn that edited and ran no check",
      plugin_verify_check_sends_back_unchecked_edits),
+    ("verify=project runs scripts/check.sh in a cloud session and gives up after three tries",
+     plugin_verify_runs_the_project_check_in_the_cloud),
     ("the PreCompact hook names the task state the summary keeps", plugin_compact_hook_keeps_the_task_state),
 ]

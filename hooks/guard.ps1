@@ -16,6 +16,12 @@ $kimi = $raw -match '"client_type"\s*:\s*"kimi'
 # hold under --allow-all-tools too, and of the ask rules only the co-author
 # one, which Copilot's own prompt does not single out.
 $copilot = $env:SILVERBACK_AGENT -eq 'copilot'
+# A Claude Code cloud session keeps running after the user closes the laptop,
+# and a prompt there holds it until they return: an ask rule denies instead.
+$remote = $env:CLAUDE_CODE_REMOTE -ceq 'true'
+# In auto mode Claude Code's classifier reviews every call the guard lets
+# through, so a switch set to auto leaves the call to it.
+$reviewed = $remote -or (-not $codex -and -not $kimi -and $raw -match '"permission_mode"\s*:\s*"auto"')
 function Write-Decision([string]$message, [string]$switch) {
   $message = "silverback: $message"
   if ($copilot) {
@@ -35,6 +41,9 @@ function Write-Decision([string]$message, [string]$switch) {
       if ($switch) { $message += ", or turns this check off with /silverback:guard $switch off" }
       $message += '.'
     }
+  } elseif ($remote) {
+    $decision = 'deny'
+    $message += ' Nobody answers prompts in a cloud session, so the call is blocked: go on without it and name it in the report for the user to run.'
   }
   [Console]::Out.WriteLine('{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"' + $decision + '","permissionDecisionReason":"' + $message + '"}}')
 }
@@ -70,6 +79,9 @@ $start = '(^|[;&|(]|\$\()\s*'
 $secret = '[A-Za-z0-9_]*(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Za-z0-9_]*'
 $gitcall = 'git\s[^;&|]*'
 $end = '(\s|$|[;&|)])'
+# git at the start of a segment with its global options, up to the subcommand.
+$gitsub = $start + 'git(\s+-[cC]\s+[^\s;&|]+|\s+-[^\s;&|]+)*\s+'
+$secretFile = '(\.env(\.[A-Za-z0-9_-]+)?|credentials|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass|id_(rsa|ed25519|ecdsa|dsa))'
 
 # Block rules: pattern, exception pattern (a match lets the command through),
 # message.
@@ -91,6 +103,12 @@ $blockRules = @(
   @{ Pattern = $start + '(sudo\s+)?(cat|type|Get-Content|gc|less|more|head|tail|bat|nl|strings|xxd|od)\s([^;&|]*[\s/\\"''])?(\.env(\.[A-Za-z0-9_-]+)?|credentials|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass|id_(rsa|ed25519|ecdsa|dsa))' + $end
      Unless = '\.env\.(example|sample|template|dist|defaults)'
      Message = 'printing a secrets file (.env, credentials, a private key). Its content enters the transcript: list the variable names (cut -d= -f1 .env) or test that the one the task needs is set.' },
+  # The same file through a search or a stream editor, as its last argument.
+  # A search that answers with a count, a file name or an exit code prints no
+  # value, and sed -i prints nothing.
+  @{ Pattern = $start + '(sudo\s+)?([ef]?grep|rg|awk|sed|Select-String|sls)\s+(-[^\s;&|]+\s+)*[^-\s;&|>][^;&|>]*\s([^\s;&|>]*[/\\])?' + $secretFile + '\s*($|[;&|)]|[0-9]*>)'
+     Unless = '(?-i)\.env\.(example|sample|template|dist|defaults)|(grep|rg)\s+(-[A-Za-z0-9]*[clq][A-Za-z0-9]*|--quiet|--count|--files-with-matches)\s|sed\s+(-[A-Za-z0-9]*i|--in-place)'
+     Message = 'printing lines of a secrets file (.env, credentials, a private key). Its values enter the transcript: list the variable names (cut -d= -f1 .env) or test for the one the task needs with grep -q.' },
   # A CLI printing its own stored credential.
   @{ Pattern = 'gh\s+auth\s+(token|status[^;&|]*(--show-token|\s-t))|print-(access|identity)-token|az\s+account\s+get-access-token|aws\s[^;&|]*(get-session-token|export-credentials)|heroku\s+auth:token'
      Unless = ''
@@ -166,17 +184,26 @@ if ($issues.Count -gt 0) {
 # a person could write from.
 $agent = '\[bot\]|@(anthropic\.com|openai\.com|cursor\.com|aider\.chat|all-hands\.dev|ampcode\.com|charm\.land|factory\.ai|opencode\.ai|windsurf\.(ai|com)|continue\.dev|kiro\.dev|cline\.bot|roocode\.com|kilocode\.ai|kilo\.ai|block\.xyz|aaif\.ai|augmentcode\.com|warp\.dev|zed\.dev|air\.dev|mistral\.ai|charlielabs\.ai|x\.ai|muse\.dev)|(copilot@github|gemini-code-assist@google|junie@jetbrains|qwen-coder@alibabacloud|it\+v0agent@vercel|noreply@meta)\.com|[0-9]+\+copilot@|(^|[^A-Za-z0-9])(claude|anthropic|copilot|codex|chatgpt|openai|cursor|gemini|jules|devin|aider|openhands|amp|crush|opencode|droid|windsurf|cascade|kiro|amazon-q|cline|roo code|roomote|kilo code|goose|augment|junie|mistral vibe|qwen-coder|v0agent|lovable|gpt-engineer|codegen|grok|muse code|coderabbit|mentat|sweep|greptile|cody|codium|replit)([^A-Za-z0-9]|$)'
 
+# A command that publishes, merges or takes down something other people use.
+$lead = $start + '([A-Za-z_][A-Za-z0-9_]*=\S*\s+)*((sudo|npx|bunx|uvx)\s+)?'
+$outward = $lead + '((npm|pnpm|yarn|bun|cargo|poetry|uv|lerna|changeset)\s([^;&|]*\s)?publish|twine\s+upload|gem\s+push|dotnet\s+nuget\s+push|docker\s+push|gh\s+pr\s+merge|glab\s+mr\s+merge|gh\s+release\s+(create|delete)|gh\s+repo\s+(delete|archive)|gh\s+api\s[^;&|]*/merge|(terraform|tofu|pulumi)\s([^;&|]*\s)?(apply|up|destroy)|kubectl\s([^;&|]*\s)?delete|helm\s([^;&|]*\s)?(uninstall|delete))' + $end + '|' + $lead + 'gh\s+api\s[^;&|]*(mergePullRequest|enablePullRequestAutoMerge)'
+
 # Ask rules: pattern, second pattern that must match too (a trailer sits in
 # the message body, past the segment the commit call is in), exception
-# pattern, message, and the switch the user turns the rule off with
+# pattern, message, the switch the user turns the rule off with
 # (/silverback:guard <switch> off, written to the switch file by
-# guard-switch). Whether a prompt asked for the push or the rewrite cannot be
+# guard-switch), and Auto where that switch set to auto leaves the call to the
+# auto-mode classifier or to a disposable cloud machine. Whether a prompt asked for the push or the rewrite cannot be
 # read from its words in every language, so the user confirms the call itself.
 $askRules = @(
   # No switch: turning the push prompt off does not cover a force push.
   @{ Pattern = $forcePush
      Message = 'this force-pushes and replaces commits the remote already has. Approve only if you asked for it.'
      Switch = '' },
+  @{ Pattern = $outward
+     Unless = '--dry-run|\s--help'
+     Message = 'this publishes, merges or deletes something outside this machine, and that cannot be taken back. Approve only if you asked for it.'
+     Switch = 'publish' },
   @{ Pattern = $gitcall + 'commit'
      Also = "co-authored-by\s*:[^;]*($agent)"
      Message = 'this commit names an AI agent as co-author. Commits carry no assistant trace: approve only if you asked for it.'
@@ -184,11 +211,20 @@ $askRules = @(
   @{ Pattern = $gitcall + 'push(\s|$)'
      Unless = '^\s*git\s+remote\s+get-url\s+--push\s+(--all\s+)?[A-Za-z0-9_./-]+\s*$'
      Message = 'this pushes to a remote. Approve only if you asked for it.'
-     Switch = 'push' },
+     Switch = 'push'
+     Auto = $true },
   # Any other recursive delete: what it removes is not in git or any remote.
   @{ Pattern = $start + '(sudo\s+)?(rm|rmdir|rd|del|erase|ri|Remove-Item)\s([^;&|]*\s)?(-[dfirv]*r[dfirv]*|--recursive|-rec[A-Za-z]*|/s)(\s|$|[;&|)])|(^|[^A-Za-z0-9_-])find\s[^;&|]*\s(-delete|-exec\s+rm)(\s|$)'
      Message = 'this deletes a directory and everything in it. Approve only if you asked for it.'
-     Switch = 'delete' },
+     Switch = 'delete'
+     Auto = $true },
+  # Discarding the uncommitted changes of named files; the whole tree is a
+  # block rule. Known ceiling: git checkout <file> without -- reads as a branch.
+  @{ Pattern = $gitsub + '(checkout\s([^;&|]*\s)?--\s+[^\s;&|]|restore\s)'
+     Unless = '(?-i)restore[^;&|]*\s(--staged|-S)(\s|$)'
+     Message = 'this discards the uncommitted changes in those files for good. Approve only if you asked for it.'
+     Switch = 'delete'
+     Auto = $true },
   # Rewriting local commits: an amend, a rebase, a forced branch delete. The
   # steps that finish or abandon a rebase already under way pass. So does an
   # amend on Codex, which would turn the prompt into a block of the one
@@ -196,7 +232,8 @@ $askRules = @(
   @{ Pattern = $(if ($codex) { '' } else { $gitcall + 'commit[^;&|]*--amend|' }) + 'git\s([^;&|]*\s)?rebase' + $end
      Unless = 'rebase\s+--(abort|continue|skip|quit|edit-todo|show-current-patch)'
      Message = 'this rewrites or discards commits (amend, rebase). Approve only if you asked for it.'
-     Switch = 'history' },
+     Switch = 'history'
+     Auto = $true },
   @{ Pattern = '(?-i)' + $gitcall + 'branch[^;&|]*\s(-[A-Za-z0-9]*D|--delete[^;&|]*--force|--force[^;&|]*--delete)' + $end
      Message = 'this deletes a branch whether or not it was merged. Approve only if you asked for it.'
      Switch = 'history' }
@@ -204,8 +241,9 @@ $askRules = @(
 . "$PSScriptRoot/switch.ps1"
 $pendingPush = $null
 foreach ($rule in $askRules) {
-  if (($copilot -and $rule.Switch -ne 'attribution') -or
-      ($rule.Switch -and (Get-SwitchState $rule.Switch) -eq 'off')) { continue }
+  if ($copilot -and $rule.Switch -ne 'attribution') { continue }
+  $state = if ($rule.Switch) { Get-SwitchState $rule.Switch } else { 'on' }
+  if ($state -eq 'off' -or ($state -eq 'auto' -and $reviewed -and $rule.Auto)) { continue }
   if ((Test-Command $rule.Pattern) -and (-not $rule.Also -or (Test-Command $rule.Also)) -and
       (-not $rule.Unless -or -not (Test-Command $rule.Unless))) {
     # Finish evaluating the other rules before offering to run a compound command.

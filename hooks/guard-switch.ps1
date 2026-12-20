@@ -33,15 +33,16 @@ if ($prompt -cmatch $envelope) {
 }
 
 $switchFile = Join-Path $userHome '.silverback/guard'
-$switches = 'push', 'delete', 'history', 'agents', 'memory', 'git', 'attribution', 'verify'
+$switches = 'push', 'delete', 'history', 'publish', 'agents', 'memory', 'git', 'attribution', 'verify'
 . "$PSScriptRoot/switch.ps1"
 function Get-Switch([string]$name) { Get-SwitchState $name }
 
 function Get-Label([string]$name) {
   switch ($name) {
     'push' { 'push prompt' }
-    'delete' { 'recursive-delete prompt' }
+    'delete' { 'delete and discard prompt' }
     'history' { 'history-rewrite prompt' }
+    'publish' { 'publish and merge prompt' }
     'agents' { 'agent-file prompt' }
     'memory' { 'memory-file prompt' }
     'git' { 'git-file prompt' }
@@ -53,7 +54,7 @@ function Get-Label([string]$name) {
 # One line per switch: its state and the command that changes it.
 function Get-Line([string]$name) {
   $now = Get-Switch $name
-  $flip = if ($name -eq 'verify') { 'on|observe|off' } elseif ($name -eq 'rules') { 'on|lite|off' } elseif ($now -eq 'on') { 'off' } else { 'on' }
+  $flip = if ($name -eq 'verify') { 'on|project|observe|off' } elseif ($name -eq 'rules') { 'on|lite|off' } elseif ($name -in 'push', 'delete', 'history') { 'on|auto|off' } elseif ($now -eq 'on') { 'off' } else { 'on' }
   if ($name -eq 'rules') { "$(Get-Label $name): $now (/silverback:rules $flip)" }
   else { "$(Get-Label $name): $now (/silverback:guard $name $flip)" }
 }
@@ -67,9 +68,10 @@ if ($command -eq 'rules') {
   if ($words.Count -eq 1 -and $words[0] -match '^(on|lite|off)$') { $name = 'rules'; $value = $words[0] }
 } else {
   $title = 'silverback guard:'
-  $usage = 'usage: /silverback:guard [push|delete|history|agents|memory|git|attribution] [on|off], /silverback:guard verify [on|observe|off].'
-  if ($words.Count -eq 2 -and (($words[0] -match '^(push|delete|history|agents|memory|git|attribution)$' -and $words[1] -match '^(on|off)$') -or
-      ($words[0] -eq 'verify' -and $words[1] -match '^(on|observe|off)$'))) { $name = $words[0]; $value = $words[1] }
+  $usage = 'usage: /silverback:guard [push|delete|history] [on|auto|off], /silverback:guard [publish|agents|memory|git|attribution] [on|off], /silverback:guard verify [on|project|observe|off].'
+  if ($words.Count -eq 2 -and (($words[0] -match '^(push|delete|history|publish|agents|memory|git|attribution)$' -and $words[1] -match '^(on|off)$') -or
+      ($words[0] -match '^(push|delete|history)$' -and $words[1] -eq 'auto') -or
+      ($words[0] -eq 'verify' -and $words[1] -match '^(on|project|observe|off)$'))) { $name = $words[0]; $value = $words[1] }
 }
 if ($name) {
   if ((Get-Switch $name) -eq $value) {

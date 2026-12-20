@@ -60,7 +60,7 @@ def source_files() -> list[str]:
                     if not pattern or key in keys:
                         found.append(f"{path}: empty or duplicate policy {key}")
                     keys.append(key)
-                if set(keys) != {"agents", "memory", "git", "own", "check", "search"}:
+                if set(keys) != {"agents", "memory", "git", "own", "secret", "template", "check", "search"}:
                     found.append(f"{path}: unexpected policy keys {keys}")
             elif path.endswith((".yml", ".yaml")):
                 # These workflows use Bash and literal run blocks.

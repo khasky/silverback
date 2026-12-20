@@ -1,6 +1,6 @@
 ---
 description: Inspect guard switches or change approval prompts, attribution and verification
-argument-hint: "[push|delete|history|agents|memory|git|attribution] [on|off] or verify [on|observe|off]"
+argument-hint: "[push|delete|history] [on|auto|off], [publish|agents|memory|git|attribution] [on|off] or verify [on|project|observe|off]"
 disable-model-invocation: true
 ---
 

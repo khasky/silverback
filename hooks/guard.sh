@@ -3,8 +3,9 @@
 # bash_command_validator example: a table of (pattern, message) rules run over
 # the command; every matching block rule is reported and exit 2 blocks the
 # call, with stderr handed to the agent as the reason. The ask rules hand the
-# call to the user instead: a push, a commit naming an AI agent as co-author,
-# a recursive delete, and a rewrite of commits.
+# call to the user instead: a push, a publish or merge, a commit naming an AI
+# agent as co-author, a recursive delete, discarded file changes, and a rewrite
+# of commits.
 # Known ceiling: the patterns see the command text, not its syntax, so a
 # forbidden word inside a quoted argument matches too.
 # Past reading stdin it starts no process: every match is bash's own [[ =~ ]]
@@ -37,6 +38,15 @@ fi
 # one, which Copilot's own prompt does not single out.
 copilot=0
 if [ "${SILVERBACK_AGENT:-}" = copilot ]; then copilot=1; fi
+# A Claude Code cloud session keeps running after the user closes the laptop,
+# and a prompt there holds it until they return: an ask rule denies instead.
+remote=0
+if [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then remote=1; fi
+# In auto mode Claude Code's classifier reviews every call the guard lets
+# through, so a switch set to auto leaves the call to it.
+reviewed=$remote
+re='"permission_mode"[[:space:]]*:[[:space:]]*"auto"'
+if [ "$codex" = 0 ] && [ "$kimi" = 0 ] && [[ $payload =~ $re ]]; then reviewed=1; fi
 
 # Prints the decision for an ask rule: $1 the message, $2 its switch (or empty).
 decide() {
@@ -57,6 +67,9 @@ decide() {
     fi
     if [ -n "$2" ]; then message="$message, or turns this check off with /silverback:guard $2 off"; fi
     message="$message."
+  elif [ "$remote" = 1 ]; then
+    decision=deny
+    message="$message Nobody answers prompts in a cloud session, so the call is blocked: go on without it and name it in the report for the user to run."
   fi
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"%s"}}\n' \
     "$decision" "$message"
@@ -105,6 +118,9 @@ start='(^|[;&|(]|\$\()[[:space:]]*'
 secret='[[:alnum:]_]*(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[[:alnum:]_]*'
 gitcall='git[[:space:]][^;&|]*'
 end='([[:space:]]|$|[;&|)])'
+# git at the start of a segment with its global options, up to the subcommand.
+gitsub="${start}git([[:space:]]+-[cC][[:space:]]+[^[:space:];&|]+|[[:space:]]+-[^[:space:];&|]+)*[[:space:]]+"
+secret_file='(\.env(\.[[:alnum:]_-]+)?|credentials|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass|id_(rsa|ed25519|ecdsa|dsa))'
 
 # Block rules, three fields each: pattern, exception pattern (a match lets the
 # command through), message.
@@ -126,6 +142,12 @@ block_rules=(
   "${start}(sudo[[:space:]]+)?(cat|type|Get-Content|gc|less|more|head|tail|bat|nl|strings|xxd|od)[[:space:]]([^;&|]*[[:space:]/\\\\\"'])?(\\.env(\\.[[:alnum:]_-]+)?|credentials|\\.netrc|\\.npmrc|\\.pypirc|\\.git-credentials|\\.pgpass|id_(rsa|ed25519|ecdsa|dsa))${end}"
   '\.env\.(example|sample|template|dist|defaults)'
   'printing a secrets file (.env, credentials, a private key). Its content enters the transcript: list the variable names (cut -d= -f1 .env) or test that the one the task needs is set.'
+  # The same file through a search or a stream editor, as its last argument.
+  # A search that answers with a count, a file name or an exit code prints no
+  # value, and sed -i prints nothing.
+  "${start}(sudo[[:space:]]+)?([ef]?grep|rg|awk|sed|Select-String|sls)[[:space:]]+(-[^[:space:];&|]+[[:space:]]+)*[^-[:space:];&|>][^;&|>]*[[:space:]]([^[:space:];&|>]*[/\\\\])?${secret_file}[[:space:]]*(\$|[;&|)]|[0-9]*>)"
+  'CASE:\.env\.(example|sample|template|dist|defaults)|(grep|rg)[[:space:]]+(-[[:alnum:]]*[clq][[:alnum:]]*|--quiet|--count|--files-with-matches)[[:space:]]|sed[[:space:]]+(-[[:alnum:]]*i|--in-place)'
+  'printing lines of a secrets file (.env, credentials, a private key). Its values enter the transcript: list the variable names (cut -d= -f1 .env) or test for the one the task needs with grep -q.'
   # A CLI printing its own stored credential.
   'gh[[:space:]]+auth[[:space:]]+(token|status[^;&|]*(--show-token|[[:space:]]-t))|print-(access|identity)-token|az[[:space:]]+account[[:space:]]+get-access-token|aws[[:space:]][^;&|]*(get-session-token|export-credentials)|heroku[[:space:]]+auth:token'
   ''
@@ -211,11 +233,16 @@ fi
 # a person could write from.
 agent='\[bot\]|@(anthropic\.com|openai\.com|cursor\.com|aider\.chat|all-hands\.dev|ampcode\.com|charm\.land|factory\.ai|opencode\.ai|windsurf\.(ai|com)|continue\.dev|kiro\.dev|cline\.bot|roocode\.com|kilocode\.ai|kilo\.ai|block\.xyz|aaif\.ai|augmentcode\.com|warp\.dev|zed\.dev|air\.dev|mistral\.ai|charlielabs\.ai|x\.ai|muse\.dev)|(copilot@github|gemini-code-assist@google|junie@jetbrains|qwen-coder@alibabacloud|it\+v0agent@vercel|noreply@meta)\.com|[0-9]+\+copilot@|(^|[^A-Za-z0-9])(claude|anthropic|copilot|codex|chatgpt|openai|cursor|gemini|jules|devin|aider|openhands|amp|crush|opencode|droid|windsurf|cascade|kiro|amazon-q|cline|roo code|roomote|kilo code|goose|augment|junie|mistral vibe|qwen-coder|v0agent|lovable|gpt-engineer|codegen|grok|muse code|coderabbit|mentat|sweep|greptile|cody|codium|replit)([^A-Za-z0-9]|$)'
 
-# Ask rules, five fields each: pattern, second pattern that must match too
+# A command that publishes, merges or takes down something other people use.
+lead="${start}([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((sudo|npx|bunx|uvx)[[:space:]]+)?"
+outward="${lead}((npm|pnpm|yarn|bun|cargo|poetry|uv|lerna|changeset)[[:space:]]([^;&|]*[[:space:]])?publish|twine[[:space:]]+upload|gem[[:space:]]+push|dotnet[[:space:]]+nuget[[:space:]]+push|docker[[:space:]]+push|gh[[:space:]]+pr[[:space:]]+merge|glab[[:space:]]+mr[[:space:]]+merge|gh[[:space:]]+release[[:space:]]+(create|delete)|gh[[:space:]]+repo[[:space:]]+(delete|archive)|gh[[:space:]]+api[[:space:]][^;&|]*/merge|(terraform|tofu|pulumi)[[:space:]]([^;&|]*[[:space:]])?(apply|up|destroy)|kubectl[[:space:]]([^;&|]*[[:space:]])?delete|helm[[:space:]]([^;&|]*[[:space:]])?(uninstall|delete))${end}|${lead}gh[[:space:]]+api[[:space:]][^;&|]*(mergePullRequest|enablePullRequestAutoMerge)"
+
+# Ask rules, six fields each: pattern, second pattern that must match too
 # (a trailer sits in the message body, past the segment the commit call is
-# in), exception pattern, message, and the switch the user turns the rule off
+# in), exception pattern, message, the switch the user turns the rule off
 # with (/silverback:guard <switch> off, written to the switch file by
-# guard-switch). Whether a prompt asked for the push or the rewrite cannot be
+# guard-switch), and "auto" where that switch set to auto leaves the call to
+# the auto-mode classifier or to a disposable cloud machine. Whether a prompt asked for the push or the rewrite cannot be
 # read from its words in every language, so the user confirms the call itself.
 amend="${gitcall}commit[^;&|]*--amend|"
 if [ "$codex" = 1 ]; then amend=''; fi
@@ -226,22 +253,40 @@ ask_rules=(
   ''
   'this force-pushes and replaces commits the remote already has. Approve only if you asked for it.'
   ''
+  ''
+  "$outward"
+  ''
+  '--dry-run|[[:space:]]--help'
+  'this publishes, merges or deletes something outside this machine, and that cannot be taken back. Approve only if you asked for it.'
+  'publish'
+  ''
   "${gitcall}commit"
   "co-authored-by[[:space:]]*:[^;]*(${agent})"
   ''
   'this commit names an AI agent as co-author. Commits carry no assistant trace: approve only if you asked for it.'
   'attribution'
+  ''
   "${gitcall}push([[:space:]]|$)"
   ''
   '^[[:space:]]*git[[:space:]]+remote[[:space:]]+get-url[[:space:]]+--push[[:space:]]+(--all[[:space:]]+)?[A-Za-z0-9_./-]+[[:space:]]*$'
   'this pushes to a remote. Approve only if you asked for it.'
   'push'
+  'auto'
   # Any other recursive delete: what it removes is not in git or any remote.
   "${start}"'(sudo[[:space:]]+)?(rm|rmdir|rd|del|erase|ri|Remove-Item)[[:space:]]([^;&|]*[[:space:]])?(-[dfirv]*r[dfirv]*|--recursive|-rec[[:alpha:]]*|/s)([[:space:]]|$|[;&|)])|(^|[^[:alnum:]_-])find[[:space:]][^;&|]*[[:space:]](-delete|-exec[[:space:]]+rm)([[:space:]]|$)'
   ''
   ''
   'this deletes a directory and everything in it. Approve only if you asked for it.'
   'delete'
+  'auto'
+  # Discarding the uncommitted changes of named files; the whole tree is a
+  # block rule. Known ceiling: git checkout <file> without -- reads as a branch.
+  "${gitsub}(checkout[[:space:]]([^;&|]*[[:space:]])?--[[:space:]]+[^[:space:];&|]|restore[[:space:]])"
+  ''
+  'CASE:restore[^;&|]*[[:space:]](--staged|-S)([[:space:]]|$)'
+  'this discards the uncommitted changes in those files for good. Approve only if you asked for it.'
+  'delete'
+  'auto'
   # Rewriting local commits: an amend, a rebase, a forced branch delete. The
   # steps that finish or abandon a rebase already under way pass. So does an
   # amend on Codex, which would turn the prompt into a block of the one
@@ -251,14 +296,16 @@ ask_rules=(
   'rebase[[:space:]]+--(abort|continue|skip|quit|edit-todo|show-current-patch)'
   'this rewrites or discards commits (amend, rebase). Approve only if you asked for it.'
   'history'
+  'auto'
   "CASE:${gitcall}branch[^;&|]*[[:space:]](-[[:alnum:]]*D|--delete[^;&|]*--force|--force[^;&|]*--delete)${end}"
   ''
   ''
   'this deletes a branch whether or not it was merged. Approve only if you asked for it.'
   'history'
+  ''
 )
 . "$here/switch.sh"
-for ((i = 0; i < ${#ask_rules[@]}; i += 5)); do
+for ((i = 0; i < ${#ask_rules[@]}; i += 6)); do
   switch="${ask_rules[i + 4]}"
   if [ "$copilot" = 1 ] && [ "$switch" != attribution ]; then continue; fi
   if matches "${ask_rules[i]}" && { [ -z "${ask_rules[i + 1]}" ] || matches "${ask_rules[i + 1]}"; } &&
@@ -266,6 +313,7 @@ for ((i = 0; i < ${#ask_rules[@]}; i += 5)); do
     if [ -n "$switch" ]; then
       switch_state "$switch"
       if [ "$switch_value" = off ]; then continue; fi
+      if [ "$switch_value" = auto ] && [ "$reviewed" = 1 ] && [ "${ask_rules[i + 5]}" = auto ]; then continue; fi
     fi
     decide "${ask_rules[i + 3]}" "$switch"
     exit 0

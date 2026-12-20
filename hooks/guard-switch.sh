@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # UserPromptSubmit hook behind /silverback:guard and /silverback:rules. The
-# first turns the guard's prompts (push, recursive delete, history rewrite,
-# protected files) and the attribution rule off or on and sets the
-# verification check at the end of a turn to on, observe or off; the second
+# first turns the guard's prompts (push, delete, history rewrite, publish,
+# protected files) and the attribution rule off or on, hands the first three to
+# auto mode's classifier with auto, and sets the verification check at the end
+# of a turn to on, project, observe or off; the second
 # turns the ruleset the plugin's hooks put in context off or on, or cuts it to
 # its lite form, leaving every guard as it is. It answers the command itself and blocks the prompt, so no
 # model turn runs and the agent never writes the switch file. Any other prompt
@@ -48,15 +49,16 @@ else
 fi
 
 switch_file="$HOME/.silverback/guard"
-switches='push delete history agents memory git attribution verify'
+switches='push delete history publish agents memory git attribution verify'
 here=${BASH_SOURCE[0]%[/\\]*}
 if [ "$here" = "${BASH_SOURCE[0]}" ]; then here=.; fi
 . "$here/switch.sh"
 label() {
   case $1 in
     push) description='push prompt' ;;
-    delete) description='recursive-delete prompt' ;;
+    delete) description='delete and discard prompt' ;;
     history) description='history-rewrite prompt' ;;
+    publish) description='publish and merge prompt' ;;
     agents) description='agent-file prompt' ;;
     memory) description='memory-file prompt' ;;
     git) description='git-file prompt' ;;
@@ -72,9 +74,11 @@ line() {
   now=$switch_value
   label "$1"
   if [ "$1" = verify ]; then
-    flip='on|observe|off'
+    flip='on|project|observe|off'
   elif [ "$1" = rules ]; then
     flip='on|lite|off'
+  elif [[ $1 =~ ^(push|delete|history)$ ]]; then
+    flip='on|auto|off'
   elif [ "$now" = on ]; then flip=off; else flip=on; fi
   if [ "$1" = rules ]; then
     printf -v reply '%s: %s (/silverback:rules %s)' "$description" "$now" "$flip"
@@ -92,9 +96,10 @@ if [ "$command" = rules ]; then
   if [ $# -eq 1 ] && [[ $1 =~ ^(on|lite|off)$ ]]; then name=rules value=$1; fi
 else
   title='silverback guard:'
-  usage='usage: /silverback:guard [push|delete|history|agents|memory|git|attribution] [on|off], /silverback:guard verify [on|observe|off].'
-  if [ $# -eq 2 ] && { { [[ $1 =~ ^(push|delete|history|agents|memory|git|attribution)$ ]] && [[ $2 =~ ^(on|off)$ ]]; } ||
-    { [ "$1" = verify ] && [[ $2 =~ ^(on|observe|off)$ ]]; }; }; then name=$1 value=$2; fi
+  usage='usage: /silverback:guard [push|delete|history] [on|auto|off], /silverback:guard [publish|agents|memory|git|attribution] [on|off], /silverback:guard verify [on|project|observe|off].'
+  if [ $# -eq 2 ] && { { [[ $1 =~ ^(push|delete|history|publish|agents|memory|git|attribution)$ ]] && [[ $2 =~ ^(on|off)$ ]]; } ||
+    { [[ $1 =~ ^(push|delete|history)$ ]] && [ "$2" = auto ]; } ||
+    { [ "$1" = verify ] && [[ $2 =~ ^(on|project|observe|off)$ ]]; }; }; then name=$1 value=$2; fi
 fi
 if [ -n "$name" ]; then
   switch_state "$name"

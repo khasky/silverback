@@ -63,6 +63,7 @@ def plugin_copy(scratch: str) -> pathlib.Path:
 _git_keys = set(subprocess.run(["git", "rev-parse", "--local-env-vars"], check=True,
                                capture_output=True, text=True).stdout.split())
 FIXTURE_ENV = {k: v for k, v in os.environ.items() if k not in _git_keys
+               and k not in ("CLAUDE_CODE_REMOTE", "CLAUDE_PROJECT_DIR")
                and not k.startswith(("CLAUDE_PLUGIN_OPTION_", "SILVERBACK_"))}
 
 

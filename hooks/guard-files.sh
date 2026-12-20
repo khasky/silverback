@@ -3,7 +3,7 @@
 # NotebookEdit, Codex apply_patch): an edit to a file that constrains the
 # agent or to its persistent memory goes to the user to confirm. The shell
 # guard sees only shell commands, and an edit tool reaches these files without
-# one.
+# one. With the argument "read" it guards Read and Grep against secrets files.
 # Known ceiling: a file written through the shell (echo > AGENTS.md) is not seen.
 set -euo pipefail
 # Past reading stdin it starts no process: every match is bash's own [[ =~ ]],
@@ -55,9 +55,25 @@ if [ "$here" = "${BASH_SOURCE[0]}" ]; then here=.; fi
 # A path belongs to the first kind that matches: memory, git, agents.
 while IFS='=' read -r key value; do
   case $key in
-    agents|memory|git|own) printf -v "${key}_files" '%s' "${value%$'\r'}" ;;
+    agents|memory|git|own|secret|template) printf -v "${key}_files" '%s' "${value%$'\r'}" ;;
   esac
 done < "$here/policy.txt"
+# "read" guards the read tools instead: a file whose whole content is secrets
+# stays out of the transcript, as it does for cat in guard.sh. A content search
+# prints its lines; any other search mode prints names or counts.
+if [ "${1:-}" = read ]; then
+  re='"tool_name"[[:space:]]*:[[:space:]]*"Grep"'
+  content='"output_mode"[[:space:]]*:[[:space:]]*"content"'
+  if [[ $payload =~ $re && ! $payload =~ $content ]]; then exit 0; fi
+  shopt -s nocasematch
+  while IFS= read -r path; do
+    if [[ $path =~ $secret_files && ! $path =~ $template_files ]]; then
+      echo "Blocked by the silverback guard: reading a secrets file ($path). Its content enters the transcript: list the variable names (cut -d= -f1 .env) or test that the one the task needs is set. The user makes an edit to it." >&2
+      exit 2
+    fi
+  done <<< "$paths"
+  exit 0
+fi
 root=${here//\\//}
 root=${root%/*}
 if [[ $root != /* && $root != ?:/* ]]; then root=$(cd "$here/.." && pwd); fi
@@ -123,6 +139,10 @@ elif [ "$codex" = 1 ]; then
   decision=deny
   message="$message Codex cannot ask for approval, so the edit is blocked: the user makes it."
   if [ -n "$kind" ]; then message="${message%.}, or turns this check off with /silverback:guard $kind off."; fi
+elif [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then
+  # A prompt in a cloud session waits for a user who left (see guard.sh).
+  decision=deny
+  message="$message Nobody answers prompts in a cloud session, so the edit is blocked: go on without it and name it in the report for the user to make."
 fi
 # Copilot CLI (its hooks file sets SILVERBACK_AGENT) reads top-level fields.
 if [ "${SILVERBACK_AGENT:-}" = copilot ]; then
