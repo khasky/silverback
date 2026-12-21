@@ -249,8 +249,9 @@ GUARD_MODE_CASES = [
 ]
 
 
-# Without an interactive push dialog, Codex must deny rather than return ask.
+# Without a desktop confirmation, Codex must deny rather than return ask.
 GUARD_CODEX_CASES = [
+    ("gh release create v1.0", "deny"),
     ("git push origin main", "deny"),
     ("git remote get-url --push origin", None),
     ("git remote get-url --push origin; git push origin main", "deny"),
@@ -273,7 +274,7 @@ GUARD_RAW_CASES = [
 ]
 
 
-def codex_push_dialog(runtime, root, env) -> list[str]:
+def codex_command_dialog(runtime, root, env) -> list[str]:
     # Stub only the desktop boundary. Never open a modal dialog on a CI runner.
     wrapper = root / "hooks" / "dialog-test.ps1"
     wrapper.write_text(r"""
@@ -283,7 +284,7 @@ function New-Object([string]$ComObject) {
   $fake | Add-Member ScriptMethod Popup {
     param($text, $seconds, $title, $flags)
     [Console]::Error.WriteLine("shown")
-    if ($text -notlike '*C:/work*git push origin main*' -or $seconds -ne 45 -or
+    if (!$text.Contains('C:/work') -or !$text.EndsWith($env:TEST_COMMAND) -or $seconds -ne 45 -or
         ($flags -band 260) -ne 260) { throw 'Invalid dialog' }
     return [int]$env:TEST_ANSWER
   }
@@ -305,14 +306,26 @@ exit $LASTEXITCODE
 """, encoding="utf-8")
     found = []
     long_command = "git push origin main\n" + "git status --short\n" * 60 + "git log -1"
+    release = "gh release create v1.0"
+    long_release = release + " --notes " + "details " * 150 + "end"
     long_cases = [
         ("6", long_command, None, True),
         ("7", long_command, "deny", True),
         ("2", long_command, "deny", True),
         ("6", long_command + "\u202e", "deny", False),
+        ("6", long_release, None, True),
+        ("7", long_release, "deny", True),
     ] if os.name == "nt" else []
     for answer, command, expected, shown in [
         *long_cases,
+        ("6", release, None, True),
+        ("7", release, "deny", True),
+        ("-1", release, "deny", True),
+        ("error", release, "deny", True),
+        ("6", "git push origin main; " + release, None, True),
+        ("6", release + "; git branch -D old", "deny", False),
+        ("6", release + "; git push --force origin main", "block", False),
+        ("6", release + "\u202e", "deny", False),
         ("6", "git push origin main", None, True),
         ("7", "git push origin main", "deny", True),
         ("-1", "git push origin main", "deny", True),
@@ -323,8 +336,8 @@ exit $LASTEXITCODE
     ]:
         payload = json.dumps({"turn_id": "t", "hook_event_name": "PreToolUse", "cwd": "C:/work",
                               "tool_name": "Bash", "tool_input": {"command": command}})
-        dialog_env = {**env, "TEST_ANSWER": answer,
-                      "TEST_LONG_COMMAND": long_command if command.startswith(long_command) else ""}
+        dialog_env = {**env, "TEST_ANSWER": answer, "TEST_COMMAND": command,
+                      "TEST_LONG_COMMAND": command if len(command) > 900 else ""}
         run = run_hook(runtime, root, "dialog-test", [], payload, dialog_env)
         got = "block" if run.returncode == 2 else (json.loads(run.stdout)["hookSpecificOutput"][
             "permissionDecision"] if run.stdout.strip() else None)
@@ -408,7 +421,7 @@ def plugin_guard_blocks_what_it_names() -> list[str]:
         env = scratch_home(pathlib.Path(scratch) / "home")
         for runtime in runtimes:
             if runtime[2] == ".ps1":
-                found.extend(codex_push_dialog(runtime, root, env))
+                found.extend(codex_command_dialog(runtime, root, env))
             for command, expect in GUARD_CODEX_CASES:
                 run = run_hook(runtime, root, "guard", [], json.dumps(
                     {"tool_name": "Bash", "turn_id": "t", "tool_input": {"command": command}}), env)
