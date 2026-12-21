@@ -484,6 +484,49 @@ def plugin_guard_on_copilot_only_blocks() -> list[str]:
     return found
 
 
+# Droid (DROID_PLUGIN_ROOT set) reads a hook's "ask" as no decision and runs
+# the call at its autonomy level, so there every ask rule denies and names its
+# switch, and a force push is a block rule. Payloads in the shape droid 1.38.0
+# sends: Execute, Create and ApplyPatch, with its patch text in input.
+GUARD_DROID_CASES = [
+    ("guard", {"tool_name": "Execute", "tool_input": {"command": "git push origin main", "riskLevel": "medium"}},
+     "deny", "/silverback:guard push off"),
+    ("guard", {"tool_name": "Execute", "tool_input": {"command": "rm -rf node_modules dist"}},
+     "deny", "/silverback:guard delete off"),
+    ("guard", {"tool_name": "Execute", "tool_input": {"command": "git push --force origin main"}}, "block", ""),
+    ("guard", {"tool_name": "Execute", "tool_input": {"command": "git reset --hard"}}, "block", ""),
+    ("guard", {"tool_name": "Execute", "tool_input": {"command": "git status"}}, None, ""),
+    ("guard-files", {"tool_name": "Create", "tool_input": {"file_path": "C:\\r\\AGENTS.md", "content": "x"}},
+     "deny", "/silverback:guard agents off"),
+    ("guard-files", {"tool_name": "ApplyPatch", "tool_input": {
+        "input": "*** Begin Patch\n*** Update File: C:\\r\\AGENTS.md\n@@\n-a\n+b\n*** End Patch\n"}},
+     "deny", "/silverback:guard agents off"),
+    ("guard-files", {"tool_name": "ApplyPatch", "tool_input": {
+        "input": "*** Begin Patch\n*** Add File: C:\\r\\src\\a.py\n+x\n*** End Patch\n"}}, None, ""),
+]
+
+
+def plugin_guard_on_droid_denies_what_it_would_ask() -> list[str]:
+    runtimes, found = hook_runtimes()
+    with tempfile.TemporaryDirectory() as scratch:
+        root = plugin_copy(scratch)
+        env = {**scratch_home(pathlib.Path(scratch) / "home"), "DROID_PLUGIN_ROOT": str(root)}
+        for runtime in runtimes:
+            for hook, payload, expect, switch in GUARD_DROID_CASES:
+                payload = {"permission_mode": "auto-high", "hook_event_name": "PreToolUse", **payload}
+                run = run_hook(runtime, root, hook, [], json.dumps(payload), env)
+                label = f"{payload['tool_name']} {payload['tool_input']}"
+                if run.returncode not in (0, 2):
+                    found.append(f"{runtime[0]} {hook} exited {run.returncode} on {label} from Droid")
+                    continue
+                got = decision_of(run)
+                if got != expect:
+                    found.append(f"{runtime[0]} {hook} answered {got!r} to {label} from Droid, expected {expect!r}")
+                elif switch and switch not in run.stdout:
+                    found.append(f"{runtime[0]} {hook} denied {label} from Droid without naming {switch}")
+    return found
+
+
 def plugin_attribution_switch_drops_the_trace_rule() -> list[str]:
     # The core carries the rule against an assistant trace in commits unless
     # the attribution switch is off, on every agent, Copilot CLI's JSON
@@ -1273,6 +1316,8 @@ GATES = [
     ("the read guard keeps secrets files out of the transcript", plugin_read_guard_keeps_secrets_files_closed),
     ("on Copilot CLI the guard answers its block rules and the co-author ask only",
      plugin_guard_on_copilot_only_blocks),
+    ("on Droid the guards deny what they would ask and name the switch",
+     plugin_guard_on_droid_denies_what_it_would_ask),
     ("the attribution switch alone drops the no-assistant-trace rule from the core",
      plugin_attribution_switch_drops_the_trace_rule),
     ("/silverback:guard turns the push and recursive-delete prompts off and on", plugin_guard_switch_turns_prompts_off_and_on),

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PreToolUse guard for file-editing tools (Edit, Write, MultiEdit,
-# NotebookEdit, Codex apply_patch): an edit to a file that constrains the
+# NotebookEdit, Codex apply_patch, Droid ApplyPatch): an edit to a file that constrains the
 # agent or to its persistent memory goes to the user to confirm. The shell
 # guard sees only shell commands, and an edit tool reaches these files without
 # one. With the argument "read" it guards Read and Grep against secrets files.
@@ -135,6 +135,11 @@ if [[ $payload =~ $re ]]; then
   # Kimi Code documents deny and no ask.
   decision=deny
   message="$message Kimi Code cannot ask for approval, so the edit is blocked: the user makes it."
+elif [ -n "${DROID_PLUGIN_ROOT:-}" ]; then
+  # Droid reads ask as no decision (see guard.sh).
+  decision=deny
+  message="$message Droid cannot ask for approval from a hook, so the edit is blocked: the user makes it."
+  if [ -n "$kind" ]; then message="${message%.}, or turns this check off with /silverback:guard $kind off."; fi
 elif [ "$codex" = 1 ]; then
   decision=deny
   message="$message Codex cannot ask for approval, so the edit is blocked: the user makes it."

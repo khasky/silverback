@@ -7,7 +7,7 @@
 > [!NOTE]
 > Silverback continues **[khasky/awesome-agents-md](https://github.com/khasky/awesome-agents-md)**, now archived. Coming from the `awesome-agents-md` plugin: uninstall it and install `silverback` as shown in [Install as a plugin](#install-as-a-plugin).
 
-A ruleset in the [AGENTS.md](https://agents.md) format for AI coding agents: Claude Code, Codex, Gemini CLI, Qwen Code, Kimi Code, Copilot CLI, Cursor and others. One always-loaded core plus modules in `rules/` that load on demand. It is stack-agnostic and needs nothing extra installed.
+A ruleset in the [AGENTS.md](https://agents.md) format for AI coding agents: Claude Code, Codex, Gemini CLI, Qwen Code, Kimi Code, Copilot CLI, Droid, Cursor and others. One always-loaded core plus modules in `rules/` that load on demand. It is stack-agnostic and needs nothing extra installed.
 
 The core covers concise communication, a coding discipline that stops at the smallest correct diff, a hard verification gate before any "done" claim, and commit proposals with no assistant traces. It stays under 200 instruction lines and 32 KiB (CI-enforced): models follow roughly 150 to 200 instructions reliably ([IFScale](https://arxiv.org/abs/2507.11538)), and Codex truncates project instructions past 32 KiB.
 
@@ -29,7 +29,7 @@ Plugin manifests live in `.claude-plugin/`, `.codex-plugin/`, `.github/plugin/`,
 
 ## Install as a plugin
 
-The plugin loads `AGENTS.md` into the agent's instructions; Claude Code, Codex, GitHub Copilot CLI, Qwen Code and Kimi Code also get the [hooks](#hooks). Pick the plugin or the manual import, not both: both put the core in context twice. The `khasky` marketplace also lists [Agent Skills](https://github.com/khasky/agent-skills) (`agent-skills@khasky`), so one `marketplace add` serves both plugins.
+The plugin loads `AGENTS.md` into the agent's instructions; Claude Code, Codex, Droid, GitHub Copilot CLI, Qwen Code and Kimi Code also get the [hooks](#hooks). Pick the plugin or the manual import, not both: both put the core in context twice. The `khasky` marketplace also lists [Agent Skills](https://github.com/khasky/agent-skills) (`agent-skills@khasky`), so one `marketplace add` serves both plugins.
 
 | Agent | Install | Update | Uninstall |
 |---|---|---|---|
@@ -39,6 +39,7 @@ The plugin loads `AGENTS.md` into the agent's instructions; Claude Code, Codex, 
 | Qwen Code | `qwen extensions install https://github.com/khasky/silverback` | `qwen extensions update silverback` | `qwen extensions uninstall silverback` |
 | Kimi Code | `/plugins install https://github.com/khasky/silverback/tree/main`, then `/reload` | Reinstall from the same URL, then `/reload` | `/plugins remove silverback` |
 | GitHub Copilot CLI | `copilot plugin marketplace add khasky/silverback`, then `copilot plugin install silverback@khasky` | `copilot plugin update silverback` | `copilot plugin uninstall silverback` |
+| Droid (Factory) | `droid plugin marketplace add khasky/silverback`, then `droid plugin install silverback@silverback --scope user` | `droid plugin marketplace update silverback`, then `droid plugin update silverback@silverback --scope user` | `droid plugin uninstall silverback@silverback --scope user` |
 
 ## Hooks
 
@@ -62,7 +63,7 @@ Blocks, whatever the switches say (run these yourself when you want them):
 - a recursive delete of `/`, `~`, `.` or `.git`;
 - overwriting a disk (`dd of=/dev/`, `mkfs`, `Format-Volume`);
 - discarding uncommitted or stashed work (`git reset --hard`, `git checkout -- .`, `git restore .`, `git clean -f`, `git stash drop`);
-- a deleted remote branch, a mirror push or `filter-repo`, and a force push on Codex, Kimi Code and Copilot CLI;
+- a deleted remote branch, a mirror push or `filter-repo`, and a force push on Codex, Kimi Code, Copilot CLI and Droid;
 - skipping git hooks (`--no-verify`, `commit -n`, a `core.hooksPath` override, `HUSKY=0`);
 - `DROP`/`TRUNCATE`, or `DELETE` without `WHERE`;
 - a downloaded script piped into a shell.
@@ -149,6 +150,7 @@ A plugin installed on your computer does not reach Claude Code on the web. [docs
 - Codex (codex-cli 0.177) reads the hooks from the `extensions["com.openai"]` block of the root `plugin.json` once that manifest exists. An enabled plugin can still have untrusted hooks. After an update, [review the changed hooks](https://developers.openai.com/codex/hooks/) in **Settings > Hooks** or `/hooks` in the CLI. Check the source and scripts before trusting them. A bundled script change can require review of every registration. Start a fresh session after approval to load the core. On Windows, the PowerShell guard opens a desktop dialog for ordinary Git pushes and actions covered by the `publish` switch, including GitHub release creation. A command that matches both gets one confirmation for the entire command. Other blocking rules still take precedence. Review the folder and the entire command. **Yes** permits that invocation once. **No** is the default. The guard blocks the call if the dialog cannot open, the command cannot be displayed safely, or 45 seconds elapse. Force pushes remain blocked. Other Codex prompts, including pushes through the Bash hook, block the call because Codex does not honor hook requests to ask. `commit --amend` passes without a prompt and `compact` prints nothing.
 - Kimi Code has no way to ask either, so prompts block and `verify` sends a turn back through exit code 2. It loads the core from the manifest, so `rules=off` does not unload it and `rules=lite` does not shorten it. [Kimi Code allows calls on hook crashes and timeouts](https://moonshotai.github.io/kimi-code/en/customization/hooks). A guard can convert some internal errors to exit 2 only if it starts and handles the failure. The prompt event resets verification state only, so the two commands do not work there: write the lines into `~/.silverback/guard` yourself. `/reload` applies the plugin; the `tree/main` URL selects the branch, since a plain URL selects the latest release, which may predate the manifest.
 - GitHub Copilot CLI reads the root `plugin.json` (Agent Plugins 1.0) and runs `com.github.copilot/hooks/hooks.json`; a CLI without Agent Plugins support falls back to `.github/plugin/plugin.json`, which points at the same file; the scripts find the plugin through `PLUGIN_ROOT`, then `CLAUDE_PLUGIN_ROOT`. It drops a prompt hook's output, so the two commands do not work there: write the lines into `~/.silverback/guard` yourself (`verify=observe`, `rules=off`). Copilot CLI asks before a shell call itself, so there the guard runs its block list, which holds under `--allow-all-tools` too, and of its prompts only the co-author one, which Copilot's own prompt does not single out: the `push`, `delete`, `history` and `publish` switches have no effect there. `attribution=off` lets an attribution trailer through.
+- Droid (checked on droid 1.38.0) installs the Claude Code plugin as it is: it reads `.claude-plugin/marketplace.json` and runs `hooks/plugin-hooks.json`. It names a marketplace after its repository, not after the manifest's `name`, so the plugins are `silverback@silverback` and `agent-skills@silverback`. On Windows it runs each hook's `command` through Git Bash and ignores `commandWindows`. It reads a hook's request to ask as no decision and lets its autonomy level settle the call, so there every prompt blocks the call and names the switch that turns it off, and a force push is blocked. It has no `SubagentStart` or `PostToolUseFailure` event and warns about both at session start, and a command that fails fires no `PostToolUse`, so a failed check counts as no check. `/silverback:guard` and `/silverback:rules` work when typed in full; the short `/guard` and `/rules` that Droid lists reach the model instead, which gives the full syntax.
 - Grok Build reads `.grok-plugin/plugin.json` ahead of `.claude-plugin/plugin.json` and runs `hooks/grok-hooks.json`. Its documentation describes a hook that denies a call and none that asks or adds context, so the two guards are marked `failClosed`: an answer Grok cannot read, a timeout or a crash denies the call. If the core does not reach a session, import it by hand (Grok reads global rules from `~/.grok/`). On Windows it puts `${CLAUDE_PLUGIN_ROOT}` into a command with its backslashes stripped and ignores `commandWindows`, so these commands leave the path to bash as `${GROK_PLUGIN_ROOT:-}`, a form Grok does not substitute, and need Git Bash as the hook shell (`GROK_SHELL=bash`).
 - Qwen Code runs the hooks from `qwen-extension.json` through `bash`, so on Windows Git Bash must be on `PATH`. It reads the core itself, so `rules off` stops only the subagent and compact hooks, and `rules lite` changes nothing.
 - The Copilot, Grok, Qwen and Kimi hooks follow each agent's documentation and have not been run in those agents yet. Gemini CLI gets the core only, whole whatever the `rules` switch says, and no hooks: it reads extension hooks only from `hooks/hooks.json`, a file Claude Code would load as well.
@@ -171,6 +173,7 @@ Then add one line to the agent's global instructions file (create it if it does 
 | Gemini CLI | `%USERPROFILE%\.gemini\GEMINI.md` | `@C:/repos/silverback/AGENTS.md` |
 | Qwen Code | `%USERPROFILE%\.qwen\QWEN.md` | `@C:/repos/silverback/AGENTS.md` |
 | GitHub Copilot CLI | `%USERPROFILE%\.copilot\copilot-instructions.md` | paste the contents of `AGENTS.md` |
+| Droid | `%USERPROFILE%\.factory\AGENTS.md` | paste the contents of `AGENTS.md` |
 | Antigravity | `%USERPROFILE%\.gemini\AGENTS.md` | paste the contents of `AGENTS.md` |
 | opencode | `%USERPROFILE%\.config\opencode\opencode.json` | `"instructions": ["C:/repos/silverback/AGENTS.md"]` |
 | Kilo Code CLI | `%USERPROFILE%\.config\kilo\kilo.jsonc` | `"instructions": ["C:/repos/silverback/AGENTS.md"]` |

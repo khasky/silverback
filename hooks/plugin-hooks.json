@@ -57,7 +57,7 @@
         ]
       },
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit|apply_patch",
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|apply_patch|ApplyPatch",
         "hooks": [
           {
             "type": "command",
@@ -81,7 +81,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit|apply_patch",
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|apply_patch|ApplyPatch",
         "hooks": [
           {
             "type": "command",

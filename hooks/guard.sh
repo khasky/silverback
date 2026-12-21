@@ -38,6 +38,11 @@ fi
 # one, which Copilot's own prompt does not single out.
 copilot=0
 if [ "${SILVERBACK_AGENT:-}" = copilot ]; then copilot=1; fi
+# Droid sets DROID_PLUGIN_ROOT for plugin hooks and Claude Code does not. Droid
+# reads "ask" as no decision and runs the call at its autonomy level (checked on
+# droid 1.38.0), so there every ask rule denies instead.
+droid=0
+if [ -n "${DROID_PLUGIN_ROOT:-}" ]; then droid=1; fi
 # A Claude Code cloud session keeps running after the user closes the laptop,
 # and a prompt there holds it until they return: an ask rule denies instead.
 remote=0
@@ -58,6 +63,11 @@ decide() {
   if [ "$kimi" = 1 ]; then
     decision=deny
     message="$message Kimi Code cannot ask for approval, so the call is blocked: the user runs it."
+  elif [ "$droid" = 1 ]; then
+    decision=deny
+    message="$message Droid cannot ask for approval from a hook, so the call is blocked: the user runs it"
+    if [ -n "$2" ]; then message="$message, or turns this check off with /silverback:guard $2 off"; fi
+    message="$message."
   elif [ "$codex" = 1 ]; then
     decision=deny
     if [ "$2" = push ]; then
@@ -194,7 +204,7 @@ block_rules=(
 
 # A force push goes to the user. An agent that cannot ask from a hook blocks it.
 force_push="${gitcall}push[^;&|]*([[:space:]](-[[:alnum:]]*f[[:alnum:]]*|--force[^[:space:];&|]*)${end}|[[:space:]][+][^[:space:];&|]+)"
-if [ "$codex" = 1 ] || [ "$kimi" = 1 ] || [ "$copilot" = 1 ]; then
+if [ "$codex" = 1 ] || [ "$kimi" = 1 ] || [ "$copilot" = 1 ] || [ "$droid" = 1 ]; then
   block_rules+=("$force_push" '' 'force-pushing. It changes what others already have.')
 fi
 

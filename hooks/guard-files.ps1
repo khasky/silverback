@@ -9,7 +9,8 @@ $codex = $raw -match '"turn_id"\s*:'
 
 . "$PSScriptRoot/switch.ps1"
 # The edited paths: file_path, notebook_path or (Copilot CLI) path of an edit tool, or every
-# "*** Add/Update/Delete File:" and "*** Move to:" line of an apply_patch.
+# "*** Add/Update/Delete File:" and "*** Move to:" line of an apply_patch
+# (its text in command on Codex, in input on Droid's ApplyPatch).
 $paths = @()
 try {
   $parsed = $raw | ConvertFrom-Json
@@ -18,8 +19,8 @@ try {
   foreach ($name in 'file_path', 'notebook_path', 'path') {
     if ($toolInput.$name) { $paths += [string]$toolInput.$name }
   }
-  if ($toolInput.command) {
-    foreach ($match in [regex]::Matches([string]$toolInput.command, '(?m)^\*\*\* ((Add|Update|Delete) File|Move to): (.+?)\r?$')) {
+  foreach ($patch in @($toolInput.command, $toolInput.input) | Where-Object { $_ }) {
+    foreach ($match in [regex]::Matches([string]$patch,'(?m)^\*\*\* ((Add|Update|Delete) File|Move to): (.+?)\r?$')) {
       $paths += $match.Groups[3].Value
     }
   }
@@ -99,6 +100,11 @@ if ($raw -match '"client_type"\s*:\s*"kimi') {
   # Kimi Code documents deny and no ask.
   $decision = 'deny'
   $message += ' Kimi Code cannot ask for approval, so the edit is blocked: the user makes it.'
+} elseif ($env:DROID_PLUGIN_ROOT) {
+  # Droid reads ask as no decision (see guard.sh).
+  $decision = 'deny'
+  $message += ' Droid cannot ask for approval from a hook, so the edit is blocked: the user makes it.'
+  if ($kind) { $message = $message.TrimEnd('.') + ", or turns this check off with /silverback:guard $kind off." }
 } elseif ($codex) {
   $decision = 'deny'
   $message += " Codex cannot ask for approval, so the edit is blocked: the user makes it."

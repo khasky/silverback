@@ -16,6 +16,9 @@ $kimi = $raw -match '"client_type"\s*:\s*"kimi'
 # hold under --allow-all-tools too, and of the ask rules only the co-author
 # one, which Copilot's own prompt does not single out.
 $copilot = $env:SILVERBACK_AGENT -eq 'copilot'
+# Droid sets DROID_PLUGIN_ROOT for plugin hooks and reads "ask" as no decision
+# (see guard.sh), so there ask rules deny too.
+$droid = [bool]$env:DROID_PLUGIN_ROOT
 # A Claude Code cloud session keeps running after the user closes the laptop,
 # and a prompt there holds it until they return: an ask rule denies instead.
 $remote = $env:CLAUDE_CODE_REMOTE -ceq 'true'
@@ -32,6 +35,11 @@ function Write-Decision([string]$message, [string]$switch) {
   if ($kimi) {
     $decision = 'deny'
     $message += ' Kimi Code cannot ask for approval, so the call is blocked: the user runs it.'
+  } elseif ($droid) {
+    $decision = 'deny'
+    $message += ' Droid cannot ask for approval from a hook, so the call is blocked: the user runs it'
+    if ($switch) { $message += ", or turns this check off with /silverback:guard $switch off" }
+    $message += '.'
   } elseif ($codex) {
     $decision = 'deny'
     if ($switch -in 'push', 'publish') {
@@ -155,7 +163,7 @@ $blockRules = @(
 
 # A force push goes to the user. An agent that cannot ask from a hook blocks it.
 $forcePush = $gitcall + 'push[^;&|]*(\s(-[A-Za-z0-9]*f[A-Za-z0-9]*|--force[^\s;&|]*)' + $end + '|\s[+][^\s;&|]+)'
-if ($codex -or $kimi -or $copilot) {
+if ($codex -or $kimi -or $copilot -or $droid) {
   $blockRules += @{ Pattern = $forcePush; Unless = ''; Message = 'force-pushing. It changes what others already have.' }
 }
 
