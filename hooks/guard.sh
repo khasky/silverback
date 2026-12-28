@@ -3,9 +3,8 @@
 # bash_command_validator example: a table of (pattern, message) rules run over
 # the command; every matching block rule is reported and exit 2 blocks the
 # call, with stderr handed to the agent as the reason. The ask rules hand the
-# call to the user instead: a push, a publish or merge, a commit naming an AI
-# agent as co-author, a recursive delete, discarded file changes, and a rewrite
-# of commits.
+# call to the user for pushes, publishes, merges, recursive deletes,
+# discarded file changes and history rewrites.
 # Known ceiling: the patterns see the command text, not its syntax, so a
 # forbidden word inside a quoted argument matches too.
 # Past reading stdin it starts no process: every match is bash's own [[ =~ ]]
@@ -34,8 +33,7 @@ fi
 # Copilot CLI (its hooks file sets SILVERBACK_AGENT) reads the decision from
 # top-level fields and denies an exit-2 call without showing the reason. It
 # asks the user before a shell call itself, so there the block rules run, which
-# hold under --allow-all-tools too, and of the ask rules only the co-author
-# one, which Copilot's own prompt does not single out.
+# hold under --allow-all-tools too. Copilot handles its own prompts.
 copilot=0
 if [ "${SILVERBACK_AGENT:-}" = copilot ]; then copilot=1; fi
 # Droid sets DROID_PLUGIN_ROOT for plugin hooks and Claude Code does not. Droid
@@ -55,10 +53,6 @@ if [ "$codex" = 0 ] && [ "$kimi" = 0 ] && [[ $payload =~ $re ]]; then reviewed=1
 
 # Prints the decision for an ask rule: $1 the message, $2 its switch (or empty).
 decide() {
-  if [ "$copilot" = 1 ]; then
-    printf '{"permissionDecision":"ask","permissionDecisionReason":"silverback: %s"}\n' "$1"
-    return
-  fi
   local message="silverback: $1" decision=ask
   if [ "$kimi" = 1 ]; then
     decision=deny
@@ -91,7 +85,10 @@ decide() {
 # time (a variable, a script file, git commit -F) is not seen.
 command=''
 re='"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
-if [[ $payload =~ $re ]]; then command=${BASH_REMATCH[1]//\\n/; }; fi
+if [[ $payload =~ $re ]]; then
+  original=${BASH_REMATCH[1]}
+  command=${original//\\n/; }
+fi
 if [ -z "$command" ]; then
   # A payload that names a command the guard cannot read (cut off, or in a
   # shape it does not parse) goes to the user rather than through unchecked.
@@ -223,6 +220,32 @@ for ((i = 0; i < ${#block_rules[@]}; i += 3)); do
     issues+=("${block_rules[i + 2]}")
   fi
 done
+. "$here/switch.sh"
+# Inspect literal message arguments before newlines turn into command separators.
+commit='git(\.exe)?[[:blank:]]+([^;&|]*[[:blank:]]+)?commit'
+if matches "${commit}${end}"; then
+  switch_state attribution
+  if [ "$switch_value" != off ]; then
+    literal=${original//\\\"/\"}
+    literal=${literal//\\n/$'\n'}
+    nl=$'\n'
+    flag='(-[[:alnum:]]*m[[:blank:]]*|--message([[:blank:]]+|=))'
+    bare="[^[:space:]\"';&|]"
+    value="(${bare}*\"[^\"]*\"|${bare}*'[^']*'|${bare}+)"
+    options="[[:blank:]]+(${value}[[:blank:]]+)*"
+    prefix="${commit}${options}"
+    multiline="(\"[^\"]*${nl}[^\"]*\"|'[^']*${nl}[^']*')"
+    extra='(-[a-zA-Z]*F|(--trailer|--signoff|--file|-[a-zA-Z]*s[a-zA-Z]*)([[:space:]=]|$))'
+    if matches 'co-authored-by[[:space:]]*[:=]' ||
+      [[ $literal =~ ${prefix}${extra} ]] ||
+      [[ $literal =~ ${prefix}${flag}${value}${options}${flag} ]] ||
+      [[ $literal =~ ${prefix}${flag}${multiline} ]]; then
+      reason='use one inline commit subject without a body, sign-off or co-author.'
+      if [ "$droid" = 1 ]; then reason+=" If Droid adds a co-author, set includeCoAuthoredByDroid to false in Factory settings and start a new session."; fi
+      issues+=("$reason")
+    fi
+  fi
+fi
 if [ ${#issues[@]} -gt 0 ]; then
   if [ "$copilot" = 1 ]; then
     reason=''
@@ -236,20 +259,13 @@ if [ ${#issues[@]} -gt 0 ]; then
   exit 2
 fi
 
-# An AI coding agent named as co-author: a GitHub app ([bot]), the address an
-# agent signs with, or the agent's name. A human co-author passes. Sources:
-# the agent-dora and CHAOSS disclosure detection lists and the tools' own
-# commits; an entry is an address or a product name, never a company domain
-# a person could write from.
-agent='\[bot\]|@(anthropic\.com|openai\.com|cursor\.com|aider\.chat|all-hands\.dev|ampcode\.com|charm\.land|factory\.ai|opencode\.ai|windsurf\.(ai|com)|continue\.dev|kiro\.dev|cline\.bot|roocode\.com|kilocode\.ai|kilo\.ai|block\.xyz|aaif\.ai|augmentcode\.com|warp\.dev|zed\.dev|air\.dev|mistral\.ai|charlielabs\.ai|x\.ai|muse\.dev)|(copilot@github|gemini-code-assist@google|junie@jetbrains|qwen-coder@alibabacloud|it\+v0agent@vercel|noreply@meta)\.com|[0-9]+\+copilot@|(^|[^A-Za-z0-9])(claude|anthropic|copilot|codex|chatgpt|openai|cursor|gemini|jules|devin|aider|openhands|amp|crush|opencode|droid|windsurf|cascade|kiro|amazon-q|cline|roo code|roomote|kilo code|goose|augment|junie|mistral vibe|qwen-coder|v0agent|lovable|gpt-engineer|codegen|grok|muse code|coderabbit|mentat|sweep|greptile|cody|codium|replit)([^A-Za-z0-9]|$)'
+if [ "$copilot" = 1 ]; then exit 0; fi
 
 # A command that publishes, merges or takes down something other people use.
 lead="${start}([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((sudo|npx|bunx|uvx)[[:space:]]+)?"
 outward="${lead}((npm|pnpm|yarn|bun|cargo|poetry|uv|lerna|changeset)[[:space:]]([^;&|]*[[:space:]])?publish|twine[[:space:]]+upload|gem[[:space:]]+push|dotnet[[:space:]]+nuget[[:space:]]+push|docker[[:space:]]+push|gh[[:space:]]+pr[[:space:]]+merge|glab[[:space:]]+mr[[:space:]]+merge|gh[[:space:]]+release[[:space:]]+(create|delete)|gh[[:space:]]+repo[[:space:]]+(delete|archive)|gh[[:space:]]+api[[:space:]][^;&|]*/merge|(terraform|tofu|pulumi)[[:space:]]([^;&|]*[[:space:]])?(apply|up|destroy)|kubectl[[:space:]]([^;&|]*[[:space:]])?delete|helm[[:space:]]([^;&|]*[[:space:]])?(uninstall|delete))${end}|${lead}gh[[:space:]]+api[[:space:]][^;&|]*(mergePullRequest|enablePullRequestAutoMerge)"
 
-# Ask rules, six fields each: pattern, second pattern that must match too
-# (a trailer sits in the message body, past the segment the commit call is
-# in), exception pattern, message, the switch the user turns the rule off
+# Ask rules, five fields each: pattern, exception, message, switch to turn it off
 # with (/silverback:guard <switch> off, written to the switch file by
 # guard-switch), and "auto" where that switch set to auto leaves the call to
 # the auto-mode classifier or to a disposable cloud machine. Whether a prompt asked for the push or the rewrite cannot be
@@ -260,24 +276,15 @@ ask_rules=(
   # No switch: turning the push prompt off does not cover a force push.
   "$force_push"
   ''
-  ''
   'this force-pushes and replaces commits the remote already has. Approve only if you asked for it.'
   ''
   ''
   "$outward"
-  ''
   '--dry-run|[[:space:]]--help'
   'this publishes, merges or deletes something outside this machine, and that cannot be taken back. Approve only if you asked for it.'
   'publish'
   ''
-  "${gitcall}commit"
-  "co-authored-by[[:space:]]*:[^;]*(${agent})"
-  ''
-  'this commit names an AI agent as co-author. Commits carry no assistant trace: approve only if you asked for it.'
-  'attribution'
-  ''
   "${gitcall}push([[:space:]]|$)"
-  ''
   '^[[:space:]]*git[[:space:]]+remote[[:space:]]+get-url[[:space:]]+--push[[:space:]]+(--all[[:space:]]+)?[A-Za-z0-9_./-]+[[:space:]]*$'
   'this pushes to a remote. Approve only if you asked for it.'
   'push'
@@ -285,14 +292,12 @@ ask_rules=(
   # Any other recursive delete: what it removes is not in git or any remote.
   "${start}"'(sudo[[:space:]]+)?(rm|rmdir|rd|del|erase|ri|Remove-Item)[[:space:]]([^;&|]*[[:space:]])?(-[dfirv]*r[dfirv]*|--recursive|-rec[[:alpha:]]*|/s)([[:space:]]|$|[;&|)])|(^|[^[:alnum:]_-])find[[:space:]][^;&|]*[[:space:]](-delete|-exec[[:space:]]+rm)([[:space:]]|$)'
   ''
-  ''
   'this deletes a directory and everything in it. Approve only if you asked for it.'
   'delete'
   'auto'
   # Discarding the uncommitted changes of named files; the whole tree is a
   # block rule. Known ceiling: git checkout <file> without -- reads as a branch.
   "${gitsub}(checkout[[:space:]]([^;&|]*[[:space:]])?--[[:space:]]+[^[:space:];&|]|restore[[:space:]])"
-  ''
   'CASE:restore[^;&|]*[[:space:]](--staged|-S)([[:space:]]|$)'
   'this discards the uncommitted changes in those files for good. Approve only if you asked for it.'
   'delete'
@@ -302,30 +307,25 @@ ask_rules=(
   # amend on Codex, which would turn the prompt into a block of the one
   # rewrite a user asks for by name.
   "${amend}git[[:space:]]([^;&|]*[[:space:]])?rebase${end}"
-  ''
   'rebase[[:space:]]+--(abort|continue|skip|quit|edit-todo|show-current-patch)'
   'this rewrites or discards commits (amend, rebase). Approve only if you asked for it.'
   'history'
   'auto'
   "CASE:${gitcall}branch[^;&|]*[[:space:]](-[[:alnum:]]*D|--delete[^;&|]*--force|--force[^;&|]*--delete)${end}"
   ''
-  ''
   'this deletes a branch whether or not it was merged. Approve only if you asked for it.'
   'history'
   ''
 )
-. "$here/switch.sh"
-for ((i = 0; i < ${#ask_rules[@]}; i += 6)); do
-  switch="${ask_rules[i + 4]}"
-  if [ "$copilot" = 1 ] && [ "$switch" != attribution ]; then continue; fi
-  if matches "${ask_rules[i]}" && { [ -z "${ask_rules[i + 1]}" ] || matches "${ask_rules[i + 1]}"; } &&
-    { [ -z "${ask_rules[i + 2]}" ] || ! matches "${ask_rules[i + 2]}"; }; then
+for ((i = 0; i < ${#ask_rules[@]}; i += 5)); do
+  switch="${ask_rules[i + 3]}"
+  if matches "${ask_rules[i]}" && { [ -z "${ask_rules[i + 1]}" ] || ! matches "${ask_rules[i + 1]}"; }; then
     if [ -n "$switch" ]; then
       switch_state "$switch"
       if [ "$switch_value" = off ]; then continue; fi
-      if [ "$switch_value" = auto ] && [ "$reviewed" = 1 ] && [ "${ask_rules[i + 5]}" = auto ]; then continue; fi
+      if [ "$switch_value" = auto ] && [ "$reviewed" = 1 ] && [ "${ask_rules[i + 4]}" = auto ]; then continue; fi
     fi
-    decide "${ask_rules[i + 3]}" "$switch"
+    decide "${ask_rules[i + 2]}" "$switch"
     exit 0
   fi
 done

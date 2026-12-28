@@ -46,7 +46,7 @@ function Get-Label([string]$name) {
     'agents' { 'agent-file prompt' }
     'memory' { 'memory-file prompt' }
     'git' { 'git-file prompt' }
-    'attribution' { 'attribution rule and co-author prompt' }
+    'attribution' { 'subject-only commit guard' }
     'verify' { 'verification check' }
     'rules' { 'ruleset' }
   }

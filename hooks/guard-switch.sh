@@ -62,7 +62,7 @@ label() {
     agents) description='agent-file prompt' ;;
     memory) description='memory-file prompt' ;;
     git) description='git-file prompt' ;;
-    attribution) description='attribution rule and co-author prompt' ;;
+    attribution) description='subject-only commit guard' ;;
     verify) description='verification check' ;;
     rules) description='ruleset' ;;
   esac

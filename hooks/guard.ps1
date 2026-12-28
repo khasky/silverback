@@ -13,8 +13,7 @@ $kimi = $raw -match '"client_type"\s*:\s*"kimi'
 # Copilot CLI (its hooks file sets SILVERBACK_AGENT) reads the decision from
 # top-level fields and denies an exit-2 call without showing the reason. It
 # asks the user before a shell call itself, so there the block rules run, which
-# hold under --allow-all-tools too, and of the ask rules only the co-author
-# one, which Copilot's own prompt does not single out.
+# hold under --allow-all-tools too. Copilot handles its own prompts.
 $copilot = $env:SILVERBACK_AGENT -eq 'copilot'
 # Droid sets DROID_PLUGIN_ROOT for plugin hooks and reads "ask" as no decision
 # (see guard.sh), so there ask rules deny too.
@@ -27,10 +26,6 @@ $remote = $env:CLAUDE_CODE_REMOTE -ceq 'true'
 $reviewed = $remote -or (-not $codex -and -not $kimi -and $raw -match '"permission_mode"\s*:\s*"auto"')
 function Write-Decision([string]$message, [string]$switch) {
   $message = "silverback: $message"
-  if ($copilot) {
-    [Console]::Out.WriteLine((@{ permissionDecision = 'ask'; permissionDecisionReason = $message } | ConvertTo-Json -Compress))
-    return
-  }
   $decision = 'ask'
   if ($kimi) {
     $decision = 'deny'
@@ -175,6 +170,26 @@ foreach ($rule in $blockRules) {
     $issues += $rule.Message
   }
 }
+. "$PSScriptRoot/switch.ps1"
+# Inspect literal message arguments before newlines turn into command separators.
+$commit = 'git(\.exe)?[ \t]+([^;&|]*[ \t]+)?commit'
+if ((Test-Command ($commit + $end)) -and (Get-SwitchState 'attribution') -ne 'off') {
+  $flag = '(-[A-Za-z0-9]*m[ \t]*|--message([ \t]+|=))'
+  $bare = '[^\s"'';&|]'
+  $value = '({0}*"[^"]*"|{0}*''[^'']*''|{0}+)' -f $bare
+  $options = '[ \t]+(' + $value + '[ \t]+)*'
+  $prefix = $commit + $options
+  $multiline = '("[^"]*\n[^"]*"|''[^'']*\n[^'']*'')'
+  $extra = '(-[a-zA-Z]*F|(--trailer|--signoff|--file|-[a-zA-Z]*s[a-zA-Z]*)([\s=]|$))'
+  if ((Test-Command 'co-authored-by\s*[:=]') -or
+      $toolInput.command -cmatch ($prefix + $extra) -or
+      $toolInput.command -cmatch ($prefix + $flag + $value + $options + $flag) -or
+      $toolInput.command -cmatch ($prefix + $flag + $multiline)) {
+    $reason = 'use one inline commit subject without a body, sign-off or co-author.'
+    if ($droid) { $reason += ' If Droid adds a co-author, set includeCoAuthoredByDroid to false in Factory settings and start a new session.' }
+    $issues += $reason
+  }
+}
 if ($issues.Count -gt 0) {
   if ($copilot) {
     $reason = ($issues | ForEach-Object { "Blocked by the silverback guard: $_" }) -join ' '
@@ -185,20 +200,13 @@ if ($issues.Count -gt 0) {
   exit 2
 }
 
-# An AI coding agent named as co-author: a GitHub app ([bot]), the address an
-# agent signs with, or the agent's name. A human co-author passes. Sources:
-# the agent-dora and CHAOSS disclosure detection lists and the tools' own
-# commits; an entry is an address or a product name, never a company domain
-# a person could write from.
-$agent = '\[bot\]|@(anthropic\.com|openai\.com|cursor\.com|aider\.chat|all-hands\.dev|ampcode\.com|charm\.land|factory\.ai|opencode\.ai|windsurf\.(ai|com)|continue\.dev|kiro\.dev|cline\.bot|roocode\.com|kilocode\.ai|kilo\.ai|block\.xyz|aaif\.ai|augmentcode\.com|warp\.dev|zed\.dev|air\.dev|mistral\.ai|charlielabs\.ai|x\.ai|muse\.dev)|(copilot@github|gemini-code-assist@google|junie@jetbrains|qwen-coder@alibabacloud|it\+v0agent@vercel|noreply@meta)\.com|[0-9]+\+copilot@|(^|[^A-Za-z0-9])(claude|anthropic|copilot|codex|chatgpt|openai|cursor|gemini|jules|devin|aider|openhands|amp|crush|opencode|droid|windsurf|cascade|kiro|amazon-q|cline|roo code|roomote|kilo code|goose|augment|junie|mistral vibe|qwen-coder|v0agent|lovable|gpt-engineer|codegen|grok|muse code|coderabbit|mentat|sweep|greptile|cody|codium|replit)([^A-Za-z0-9]|$)'
+if ($copilot) { exit 0 }
 
 # A command that publishes, merges or takes down something other people use.
 $lead = $start + '([A-Za-z_][A-Za-z0-9_]*=\S*\s+)*((sudo|npx|bunx|uvx)\s+)?'
 $outward = $lead + '((npm|pnpm|yarn|bun|cargo|poetry|uv|lerna|changeset)\s([^;&|]*\s)?publish|twine\s+upload|gem\s+push|dotnet\s+nuget\s+push|docker\s+push|gh\s+pr\s+merge|glab\s+mr\s+merge|gh\s+release\s+(create|delete)|gh\s+repo\s+(delete|archive)|gh\s+api\s[^;&|]*/merge|(terraform|tofu|pulumi)\s([^;&|]*\s)?(apply|up|destroy)|kubectl\s([^;&|]*\s)?delete|helm\s([^;&|]*\s)?(uninstall|delete))' + $end + '|' + $lead + 'gh\s+api\s[^;&|]*(mergePullRequest|enablePullRequestAutoMerge)'
 
-# Ask rules: pattern, second pattern that must match too (a trailer sits in
-# the message body, past the segment the commit call is in), exception
-# pattern, message, the switch the user turns the rule off with
+# Ask rules: pattern, exception, message, the switch the user turns the rule off with
 # (/silverback:guard <switch> off, written to the switch file by
 # guard-switch), and Auto where that switch set to auto leaves the call to the
 # auto-mode classifier or to a disposable cloud machine. Whether a prompt asked for the push or the rewrite cannot be
@@ -212,10 +220,6 @@ $askRules = @(
      Unless = '--dry-run|\s--help'
      Message = 'this publishes, merges or deletes something outside this machine, and that cannot be taken back. Approve only if you asked for it.'
      Switch = 'publish' },
-  @{ Pattern = $gitcall + 'commit'
-     Also = "co-authored-by\s*:[^;]*($agent)"
-     Message = 'this commit names an AI agent as co-author. Commits carry no assistant trace: approve only if you asked for it.'
-     Switch = 'attribution' },
   @{ Pattern = $gitcall + 'push(\s|$)'
      Unless = '^\s*git\s+remote\s+get-url\s+--push\s+(--all\s+)?[A-Za-z0-9_./-]+\s*$'
      Message = 'this pushes to a remote. Approve only if you asked for it.'
@@ -246,16 +250,14 @@ $askRules = @(
      Message = 'this deletes a branch whether or not it was merged. Approve only if you asked for it.'
      Switch = 'history' }
 )
-. "$PSScriptRoot/switch.ps1"
 $pendingDialog = $null
 foreach ($rule in $askRules) {
-  if ($copilot -and $rule.Switch -ne 'attribution') { continue }
   $state = if ($rule.Switch) { Get-SwitchState $rule.Switch } else { 'on' }
   if ($state -eq 'off' -or ($state -eq 'auto' -and $reviewed -and $rule.Auto)) { continue }
-  if ((Test-Command $rule.Pattern) -and (-not $rule.Also -or (Test-Command $rule.Also)) -and
+  if ((Test-Command $rule.Pattern) -and
       (-not $rule.Unless -or -not (Test-Command $rule.Unless))) {
     # Finish evaluating the other rules before offering to run a compound command.
-    if ($codex -and !$kimi -and !$copilot -and $rule.Switch -in 'push', 'publish') {
+    if ($codex -and !$kimi -and $rule.Switch -in 'push', 'publish') {
       if (!$pendingDialog) { $pendingDialog = $rule }
       continue
     }

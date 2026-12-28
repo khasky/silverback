@@ -56,8 +56,8 @@
     },
     "attribution": {
       "type": "boolean",
-      "title": "Forbid an assistant trace in commits",
-      "description": "Keep the core's rule against an AI co-author, model name or 'Generated with' line in commits, and ask before a commit naming an AI agent as co-author. Off drops both. A /silverback:guard attribution setting overrides this.",
+      "title": "Require a subject-only commit message",
+      "description": "Block co-authors, trailers and extra commit text. Off removes the subject-only rule and check. A /silverback:guard attribution setting overrides this.",
       "default": true
     },
     "verify": {
