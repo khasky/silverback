@@ -272,7 +272,7 @@ GUARD_CODEX_CASES = [
     ("git rebase -i HEAD~3", "deny"),
     ("git status", None),
     ("git reset --hard", "block"),
-    ("git push --force-with-lease origin feature", "block"),
+    ("git push --force-with-lease origin feature", "deny"),
     ("git push origin +main", "block"),
 ]
 
@@ -286,75 +286,125 @@ GUARD_RAW_CASES = [
 ]
 
 
-def codex_command_dialog(runtime, root, env) -> list[str]:
-    # Stub only the desktop boundary. Never open a modal dialog on a CI runner.
-    wrapper = root / "hooks" / "dialog-test.ps1"
-    wrapper.write_text(r"""
-function New-Object([string]$ComObject) {
-  if ($ComObject -ne 'WScript.Shell') { throw 'Unexpected COM object' }
-  $fake = [pscustomobject]@{}
-  $fake | Add-Member ScriptMethod Popup {
-    param($text, $seconds, $title, $flags)
-    [Console]::Error.WriteLine("shown")
-    if (!$text.Contains('C:/work') -or !$text.EndsWith($env:TEST_COMMAND) -or $seconds -ne 45 -or
-        ($flags -band 260) -ne 260) { throw 'Invalid dialog' }
-    return [int]$env:TEST_ANSWER
+def stub_desktop(root):
+    # Replace just the modal boundary in the disposable copy, including child processes.
+    if os.name != "nt":
+        script = root / "hooks/dialog.py"
+        code = script.read_text(encoding="utf-8")
+        stub = r'''
+def show(title, text, seconds):
+    import os
+    print("dialog-shown", file=sys.stderr)
+    expected = json.loads(os.environ["TEST_LONG_COMMAND"])
+    if (seconds != 60 or title != "Silverback - " + os.environ.get("TEST_AGENT", "Droid")
+            or "C:/work" not in text or expected not in text):
+        print("bad-dialog", file=sys.stderr)
+        return False
+    if os.environ["TEST_ANSWER"] == "error":
+        raise RuntimeError("No desktop")
+    return os.environ["TEST_ANSWER"] == "Yes"
+'''
+        marker = 'if __name__ == "__main__":'
+        if marker not in code:
+            raise ValueError("Missing dialog entry point")
+        script.write_text(code.replace(marker, stub + "\n" + marker), encoding="utf-8")
+        return
+    with (root / "hooks/dialog.ps1").open("a", encoding="utf-8") as stub:
+        stub.write(r"""
+Update-TypeData -TypeName System.Windows.Forms.Form -MemberType ScriptMethod -MemberName ShowDialog -Force -Value {
+  [Console]::Error.WriteLine("dialog-shown")
+  $box = $this.Controls | Where-Object { $_ -is [System.Windows.Forms.TextBox] }
+  $expected = (ConvertFrom-Json -InputObject $env:TEST_LONG_COMMAND).Replace("`n", "`r`n")
+  $buttons = $this.Controls | Where-Object { $_ -is [Windows.Forms.FlowLayoutPanel] }
+  $agent = if ($env:TEST_AGENT) { $env:TEST_AGENT } else { 'Droid' }
+  if ($this.Text -cne "Silverback - $agent" -or !$box.Multiline -or $box.ScrollBars -ne 'Vertical' -or
+      $buttons.Controls[0].Text -ne 'Deny' -or $buttons.Controls[1].Text -ne 'Allow once' -or
+      !$box.ReadOnly -or !$box.Text.Contains('C:/work') -or !$box.Text.Contains($expected) -or
+      ($env:TEST_AGENT -eq 'Codex' -and !$box.Text.EndsWith($expected)) -or
+      $this.ActiveControl.DialogResult -ne 'No' -or $this.CancelButton.DialogResult -ne 'No' -or
+      !$buttons.Controls[2].Text.Contains('60 s')) {
+    [Console]::Error.WriteLine('bad-dialog')
+    throw 'Wrong dialog content or default'
   }
-  return $fake
+  if ($env:TEST_ANSWER -eq 'timeout') { return [System.Windows.Forms.DialogResult]::None }
+  if ($env:TEST_ANSWER -eq 'error') { throw 'No desktop' }
+  return [System.Windows.Forms.DialogResult]$env:TEST_ANSWER
 }
-if ($env:TEST_LONG_COMMAND) {
-  Update-TypeData -TypeName System.Windows.Forms.Form -MemberType ScriptMethod -MemberName ShowDialog -Force -Value {
-    [Console]::Error.WriteLine("shown")
-    $box = $this.Controls | Where-Object { $_ -is [System.Windows.Forms.TextBox] }
-    $expected = $env:TEST_LONG_COMMAND.Replace("`n", "`r`n")
-    if (!$box.ReadOnly -or !$box.Multiline -or $box.ScrollBars -ne 'Vertical' -or
-        !$box.Text.Contains('C:/work') -or !$box.Text.EndsWith($expected) -or
-        $this.ActiveControl.DialogResult -ne 'No') { throw 'Invalid long dialog' }
-    return [System.Windows.Forms.DialogResult][int]$env:TEST_ANSWER
-  }
-}
-& "$PSScriptRoot/guard.ps1"
-exit $LASTEXITCODE
-""", encoding="utf-8")
+""")
+
+
+def desktop_dialog(runtime, root, env) -> list[str]:
     found = []
     long_command = "git push origin main\n" + "git status --short\n" * 60 + "git log -1"
     release = "gh release create v1.0"
     long_release = release + " --notes " + "details " * 150 + "end"
-    long_cases = [
-        ("6", long_command, None, True),
-        ("7", long_command, "deny", True),
-        ("2", long_command, "deny", True),
-        ("6", long_command + "\u202e", "deny", False),
-        ("6", long_release, None, True),
-        ("7", long_release, "deny", True),
-    ] if os.name == "nt" else []
-    for answer, command, expected, shown in [
-        *long_cases,
-        ("6", release, None, True),
-        ("7", release, "deny", True),
-        ("-1", release, "deny", True),
+    commands = [
+        ("Yes", long_command, None, True),
+        ("No", long_command, "deny", True),
+        ("Cancel", long_command, "deny", True),
+        ("Yes", long_command + "\u202e", "deny", False),
+        ("Yes", long_release, None, True),
+        ("No", long_release, "deny", True),
+        ("Yes", release, None, True),
+        ("No", release, "deny", True),
+        ("timeout", release, "deny", True),
         ("error", release, "deny", True),
-        ("6", "git push origin main; " + release, None, True),
-        ("6", release + "; git branch -D old", "deny", False),
-        ("6", release + "; git push --force origin main", "block", False),
-        ("6", release + "\u202e", "deny", False),
-        ("6", "git push origin main", None, True),
-        ("7", "git push origin main", "deny", True),
-        ("-1", "git push origin main", "deny", True),
+        ("Yes", "git push origin main; " + release, None, True),
+        ("Yes", release + "; git branch -D old", None, True),
+        ("No", release + "; git branch -D old", "deny", True),
+        ("Yes", release + "; git push --force origin main", "block", False),
+        ("Yes", release + "\u202e", "deny", False),
+        ("Yes", "git push origin main", None, True),
+        ("No", "git push origin main", "deny", True),
+        ("timeout", "git push origin main", "deny", True),
         ("error", "git push origin main", "deny", True),
-        ("6", "git push --force origin main", "block", False),
-        ("6", "git push origin main; git branch -D old", "deny", False),
-        ("6", "git remote get-url --push origin", None, False),
-    ]:
-        payload = json.dumps({"turn_id": "t", "hook_event_name": "PreToolUse", "cwd": "C:/work",
-                              "tool_name": "Bash", "tool_input": {"command": command}})
-        dialog_env = {**env, "TEST_ANSWER": answer, "TEST_COMMAND": command,
-                      "TEST_LONG_COMMAND": command if len(command) > 900 else ""}
-        run = run_hook(runtime, root, "dialog-test", [], payload, dialog_env)
-        got = "block" if run.returncode == 2 else (json.loads(run.stdout)["hookSpecificOutput"][
-            "permissionDecision"] if run.stdout.strip() else None)
-        if run.returncode not in (0, 2) or got != expected or ("shown" in run.stderr) != shown:
-            found.append(f"{runtime[0]} dialog {answer} on {command!r}: {got}, {run.stderr}")
+        ("Yes", "git push --force origin main", "block", False),
+        ("Yes", "git push origin main; git branch -D old", None, True),
+        ("No", "git push origin main; git branch -D old", "deny", True),
+        ("Yes", "git remote get-url --push origin", None, False),
+    ]
+    patch = "*** Begin Patch\n*** Update File: AGENTS.md\n@@\n-old\n+new\n*** End Patch"
+    lease = "git push --force-with-lease=refs/heads/topic:abc123 origin topic"
+    for agent in ("Codex", "Kimi Code", "Grok Build"):
+        if agent == "Grok Build" and runtime[2] != ".sh":
+            continue
+        marker = {"turn_id": "t"} if agent == "Codex" else {"client_type": "kimi_code_cli"}
+        edit = ("apply_patch", {"command": patch}) if agent == "Codex" else (
+            "Edit", {"file_path": "C:/work/AGENTS.md", "old_string": "x", "new_string": "y"})
+        cases = [
+            ("Bash", {"command": "git rebase main"}, "Yes", None, True),
+            ("Bash", {"command": "git push origin topic"}, "No", "deny", True),
+            ("Bash", {"command": "git push --force-with-lease origin topic"}, "No", "deny", True),
+            ("Bash", {"command": lease}, "Yes", None, True),
+            ("Bash", {"command": lease + " --no-force-with-lease"}, "Yes", "block", False),
+            ("Bash", {"command": lease + " -f"}, "Yes", "block", False),
+            ("Bash", {"command": lease + " +main"}, "Yes", "block", False),
+            ("Bash", {"command": lease + "; git push --force origin main"}, "Yes", "block", False),
+            ("Bash", {"command": "rm -rf build"}, "timeout", "deny", True),
+            ("Bash", {"command": "git status"}, "Yes", None, False),
+            (*edit, "Yes", None, True),
+            (*edit, "Cancel", "deny", True),
+        ]
+        if agent == "Codex":
+            cases += [("Bash", {"command": cmd}, answer, expected, shown)
+                      for answer, cmd, expected, shown in commands]
+        for tool, args, answer, expected, shown in cases:
+            sample = args.get("command") or args["file_path"]
+            opts = {**env, "TEST_ANSWER": answer, "TEST_AGENT": agent, "TEST_LONG_COMMAND": json.dumps(sample)}
+            if "--force-with-lease" in sample:
+                opts["CLAUDE_PLUGIN_OPTION_PUSH"] = "false"
+            if agent == "Grok Build":
+                opts["GROK_HOOK_EVENT"] = "PreToolUse"
+                call = dict(hookEventName="PreToolUse", toolName=tool, toolInput=args)
+                if expected == "deny":
+                    expected = "block"
+            else:
+                call = dict(marker, hook_event_name="PreToolUse", tool_name=tool, tool_input=args)
+            hook = "guard" if tool == "Bash" else "guard-files"
+            run = run_hook(runtime, root, hook, [], json.dumps(dict(call, cwd="C:/work")), opts)
+            got = decision_of(run)
+            if got != expected or run.stderr.count("dialog-shown") != int(shown) or "bad-dialog" in run.stderr:
+                found.append(f"{runtime[0]} {agent} {sample[:55]!r} {answer}: {got}, {run.stderr}")
     return found
 
 
@@ -431,9 +481,10 @@ def plugin_guard_blocks_what_it_names() -> list[str]:
                    repr(command), False, expect_ask) for command, expect_ask in GUARD_ASK_CASES]
         cases += [(raw, f"raw payload {raw[:40]!r}", False, expect_ask) for raw, expect_ask in GUARD_RAW_CASES]
         env = scratch_home(pathlib.Path(scratch) / "home")
+        stub_desktop(root)
         for runtime in runtimes:
-            if runtime[2] == ".ps1":
-                found.extend(codex_command_dialog(runtime, root, env))
+            if os.name == "nt" or runtime[2] == ".sh":
+                found.extend(desktop_dialog(runtime, root, env))
             for command, expect in GUARD_CODEX_CASES:
                 run = run_hook(runtime, root, "guard", [], json.dumps(
                     {"tool_name": "Bash", "turn_id": "t", "tool_input": {"command": command}}), env)
@@ -574,30 +625,17 @@ def plugin_guard_on_droid() -> list[str]:
         if hook["event"] == "PreToolUse" and "guard" in hook["command"] and not hook["command"].endswith(" read"):
             if hook.get("timeout", 0) <= 60 or hook.get("onFailure") != "block":
                 found.append(f"{hook['command']} must outlive the dialog and fail closed")
+    kimi = json.loads(read("kimi.plugin.json"))["hooks"]
+    grok = json.loads(read("hooks/grok-hooks.json"))["hooks"]["PreToolUse"]
+    for hook in [h for h in kimi if h["event"] == "PreToolUse"] + [h for group in grok for h in group["hooks"]]:
+        if hook.get("timeout", 0) <= 60:
+            found.append(f"{hook['command']} must outlive the confirmation window")
     with tempfile.TemporaryDirectory() as scratch:
         root = plugin_copy(scratch)
         env = {**scratch_home(pathlib.Path(scratch) / "home"), "DROID_PLUGIN_ROOT": str(root)}
-        if os.name == "nt":
-            with (root / "hooks/dialog.ps1").open("a", encoding="utf-8") as stub:
-                stub.write(r"""
-Update-TypeData -TypeName System.Windows.Forms.Form -MemberType ScriptMethod -MemberName ShowDialog -Force -Value {
-  [Console]::Error.WriteLine("dialog-shown")
-  $box = $this.Controls | Where-Object { $_ -is [System.Windows.Forms.TextBox] }
-  $expected = (ConvertFrom-Json -InputObject $env:TEST_LONG_COMMAND).Replace("`n", "`r`n")
-  $buttons = $this.Controls | Where-Object { $_ -is [Windows.Forms.FlowLayoutPanel] }
-  if (!$box.ReadOnly -or !$box.Text.Contains('C:/work') -or !$box.Text.Contains($expected) -or
-      $this.ActiveControl.DialogResult -ne 'No' -or $this.CancelButton.DialogResult -ne 'No' -or
-      !$buttons.Controls[2].Text.Contains('60 s')) {
-    [Console]::Error.WriteLine('bad-dialog')
-    throw 'Wrong dialog content or default'
-  }
-  if ($env:TEST_ANSWER -eq 'timeout') { return [System.Windows.Forms.DialogResult]::None }
-  if ($env:TEST_ANSWER -eq 'error') { throw 'No desktop' }
-  return [System.Windows.Forms.DialogResult]$env:TEST_ANSWER
-}
-""")
+        stub_desktop(root)
         for runtime in runtimes:
-            if os.name == "nt":
+            if os.name == "nt" or runtime[2] == ".sh":
                 found.extend(droid_dialog(runtime, root, env))
             for hook, payload, expect, switch in GUARD_DROID_CASES:
                 payload = {"permission_mode": "auto-high", "hook_event_name": "PreToolUse", **payload}

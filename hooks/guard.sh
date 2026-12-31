@@ -7,38 +7,22 @@
 # discarded file changes and history rewrites.
 # Known ceiling: the patterns see the command text, not its syntax, so a
 # forbidden word inside a quoted argument matches too.
-# Outside a Windows confirmation every match is bash's own [[ =~ ]]
+# Outside a desktop confirmation every match is bash's own [[ =~ ]]
 # (POSIX ERE, the same syntax grep -E took), since on Windows each child process
 # costs a process start and the hook runs before every shell call.
 set -euo pipefail
 
 payload=$(cat)
 
-# Codex sends a turn_id with every tool call and Claude Code does not. Codex
-# parses an "ask" decision but runs the call anyway (checked on codex-cli
-# 0.169), so there every ask rule denies instead, and the switch that turns the
-# rule off is named in the reason.
-codex=0
-re='"turn_id"[[:space:]]*:'
-if [[ $payload =~ $re ]]; then codex=1; fi
-# Kimi Code documents deny and no ask, so there ask rules deny too.
-kimi=0
-re='"client_type"[[:space:]]*:[[:space:]]*"kimi'
-if [[ $payload =~ $re ]]; then kimi=1; fi
-# Kimi Code lets a call through when a hook ends with any status but 2, so
-# there a guard that breaks blocks the call instead of waving it through.
-if [ "$kimi" = 1 ]; then
-  trap 'status=$?; if [ "$status" != 0 ] && [ "$status" != 2 ]; then echo "silverback: the guard failed (exit $status), so the call is blocked: the user runs it." >&2; exit 2; fi' EXIT
-fi
+here=${BASH_SOURCE[0]%[/\\]*}
+if [ "$here" = "${BASH_SOURCE[0]}" ]; then here=.; fi
+. "$here/confirm.sh"
 # Copilot CLI (its hooks file sets SILVERBACK_AGENT) reads the decision from
 # top-level fields and denies an exit-2 call without showing the reason. It
 # asks the user before a shell call itself, so there the block rules run, which
 # hold under --allow-all-tools too. Copilot handles its own prompts.
 copilot=0
 if [ "${SILVERBACK_AGENT:-}" = copilot ]; then copilot=1; fi
-# Droid's "ask" leaves the decision to autonomy, not necessarily the user.
-droid=0
-if [ -n "${DROID_PLUGIN_ROOT:-}" ]; then droid=1; fi
 # A Claude Code cloud session keeps running after the user closes the laptop,
 # and a prompt there holds it until they return: an ask rule denies instead.
 remote=0
@@ -47,27 +31,18 @@ if [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then remote=1; fi
 # through, so a switch set to auto leaves the call to it.
 reviewed=$remote
 re='"permission_mode"[[:space:]]*:[[:space:]]*"auto"'
-if [ "$codex" = 0 ] && [ "$kimi" = 0 ] && [[ $payload =~ $re ]]; then reviewed=1; fi
+if [[ -z $desktop && $payload =~ $re ]]; then reviewed=1; fi
 
 # Prints the decision for an ask rule: $1 the message, $2 its switch (or empty).
 decide() {
   local message="silverback: $1" decision=ask
-  if [ "$kimi" = 1 ]; then
+  if [[ $desktop == 'Grok Build' ]]; then
+    printf '%s\n' "$message No desktop confirmation was received." >&2
+    exit 2
+  elif [[ -n $desktop ]]; then
     decision=deny
-    message="$message Kimi Code cannot ask for approval, so the call is blocked: the user runs it."
-  elif [ "$droid" = 1 ]; then
-    decision=deny
-    message="$message No affirmative Windows confirmation was received. The user runs it"
-    if [ -n "$2" ]; then message="$message, or turns this check off with /silverback:guard $2 off"; fi
-    message="$message."
-  elif [ "$codex" = 1 ]; then
-    decision=deny
-    if [ "$2" = push ]; then
-      message="silverback: push blocked. Codex PreToolUse cannot prompt for confirmation. The user runs the push in a terminal"
-    else
-      message="$message Codex PreToolUse cannot prompt for confirmation, so the call is blocked: the user runs it"
-    fi
-    if [ -n "$2" ]; then message="$message, or turns this check off with /silverback:guard $2 off"; fi
+    message="$message No desktop confirmation was received. The user runs it"
+    if [[ -n $2 && $desktop != 'Kimi Code' ]]; then message="$message, or turns this check off with /silverback:guard $2 off"; fi
     message="$message."
   elif [ "$remote" = 1 ]; then
     decision=deny
@@ -197,11 +172,11 @@ block_rules=(
   'touching the guard switch file. Only the user changes it, with /silverback:guard or /silverback:rules.'
 )
 
-# A force push goes to the user. An agent that cannot ask from a hook blocks it.
+# Desktop confirmations cover a lease, never an unrestricted force push.
 force_push="${gitcall}push[^;&|]*([[:space:]](-[[:alnum:]]*f[[:alnum:]]*|--force[^[:space:];&|]*)${end}|[[:space:]][+][^[:space:];&|]+)"
-if [ "$codex" = 1 ] || [ "$kimi" = 1 ] || [ "$copilot" = 1 ]; then
+if [ "$copilot" = 1 ]; then
   block_rules+=("$force_push" '' 'force-pushing. It changes what others already have.')
-elif [ "$droid" = 1 ] && matches "$force_push"; then
+elif [[ -n $desktop ]] && matches "$force_push"; then
   # Mask only a complete lease option. A second push, -f or +ref still vetoes the call.
   lease="^(.*[[:space:]])--force-with-lease(=[^[:space:];&|)]+)?(${end}.*)$"
   unleased=$command
@@ -212,8 +187,6 @@ elif [ "$droid" = 1 ] && matches "$force_push"; then
 fi
 
 # A literal search is data. Keep checking compound commands and substitutions.
-here=${BASH_SOURCE[0]%[/\\]*}
-if [ "$here" = "${BASH_SOURCE[0]}" ]; then here=.; fi
 while IFS='=' read -r key value; do
   if [ "$key" = search ]; then search=${value%$'\r'}; fi
 done < "$here/policy.txt"
@@ -247,7 +220,7 @@ if matches "${commit}${end}"; then
       [[ $literal =~ ${prefix}${flag}${value}${options}${flag} ]] ||
       [[ $literal =~ ${prefix}${flag}${multiline} ]]; then
       reason='use one inline commit subject without a body, sign-off or co-author.'
-      if [ "$droid" = 1 ]; then reason+=" If Droid adds a co-author, set includeCoAuthoredByDroid to false in Factory settings and start a new session."; fi
+      if [[ $desktop == Droid ]]; then reason+=" If Droid adds a co-author, set includeCoAuthoredByDroid to false in Factory settings and start a new session."; fi
       issues+=("$reason")
     fi
   fi
@@ -277,7 +250,7 @@ outward="${lead}((npm|pnpm|yarn|bun|cargo|poetry|uv|lerna|changeset)[[:space:]](
 # the auto-mode classifier or to a disposable cloud machine. Whether a prompt asked for the push or the rewrite cannot be
 # read from its words in every language, so the user confirms the call itself.
 amend="${gitcall}commit[^;&|]*--amend|"
-if [ "$codex" = 1 ]; then amend=''; fi
+if [[ $desktop == Codex ]]; then amend=''; fi
 ask_rules=(
   # No switch: turning the push prompt off does not cover a force push.
   "$force_push"
@@ -331,10 +304,7 @@ for ((i = 0; i < ${#ask_rules[@]}; i += 5)); do
       if [ "$switch_value" = off ]; then continue; fi
       if [ "$switch_value" = auto ] && [ "$reviewed" = 1 ] && [ "${ask_rules[i + 4]}" = auto ]; then continue; fi
     fi
-    if [ "$droid" = 1 ] && [ "$kimi" = 0 ] && [ "$remote" = 0 ]; then
-      . "$here/confirm.sh"
-      if confirm_droid "${switch:-lease}"; then exit 0; fi
-    fi
+    if confirm_request "${switch:-lease}"; then exit 0; fi
     decide "${ask_rules[i + 2]}" "$switch"
     exit 0
   fi

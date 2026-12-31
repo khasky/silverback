@@ -5,7 +5,8 @@ param([string]$Mode)
 $ErrorActionPreference = 'Stop'
 
 $raw = [Console]::In.ReadToEnd()
-$codex = $raw -match '"turn_id"\s*:'
+. "$PSScriptRoot/confirm.ps1"
+$desktop = Get-DesktopAgent $raw
 
 . "$PSScriptRoot/switch.ps1"
 # The edited paths: file_path, notebook_path or (Copilot CLI) path of an edit tool, or every
@@ -96,22 +97,14 @@ if ($paths.Count -eq 0) {
   $message = "silverback: this edits $hit, $what. Approve only if you asked for this edit."
 }
 $decision = 'ask'
-if ($raw -match '"client_type"\s*:\s*"kimi') {
-  # Kimi Code documents deny and no ask.
-  $decision = 'deny'
-  $message += ' Kimi Code cannot ask for approval, so the edit is blocked: the user makes it.'
-} elseif ($env:DROID_PLUGIN_ROOT) {
-  if ($kind -and $env:CLAUDE_CODE_REMOTE -cne 'true') {
-    $answer = & "$PSScriptRoot/confirm.ps1" -Kind edit -Payload $raw
+if ($desktop) {
+  if ($kind) {
+    $answer = Confirm-Request $desktop edit $raw
     if ($answer -is [string] -and $answer -ceq 'confirmed') { exit 0 }
   }
   $decision = 'deny'
-  $message += ' No affirmative Windows confirmation was received. The user makes the edit.'
-  if ($kind) { $message = $message.TrimEnd('.') + ", or turns this check off with /silverback:guard $kind off." }
-} elseif ($codex) {
-  $decision = 'deny'
-  $message += " Codex cannot ask for approval, so the edit is blocked: the user makes it."
-  if ($kind) { $message = $message.TrimEnd('.') + ", or turns this check off with /silverback:guard $kind off." }
+  $message += ' No desktop confirmation was received. The user makes the edit.'
+  if ($kind -and $desktop -ne 'Kimi Code') { $message = $message.TrimEnd('.') + ", or turns this check off with /silverback:guard $kind off." }
 } elseif ($env:CLAUDE_CODE_REMOTE -ceq 'true') {
   # A prompt in a cloud session waits for a user who left (see guard.ps1).
   $decision = 'deny'

@@ -1,0 +1,14 @@
+{
+  "seconds": 60,
+  "allow": "Allow once",
+  "deny": "Deny",
+  "countdown": "Automatic denial in {0} s",
+  "actions": {
+    "edit": "Edit protected files",
+    "history": "Rewrite or discard Git history",
+    "lease": "Replace remote commits with a lease",
+    "push": "Push to a remote",
+    "publish": "Publish, merge or change an external resource",
+    "delete": "Delete files or discard changes"
+  }
+}

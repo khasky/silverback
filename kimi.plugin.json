@@ -4,8 +4,8 @@
   "license": "MIT",
   "systemPromptPath": "./AGENTS.md",
   "hooks": [
-    { "event": "PreToolUse", "matcher": "^Bash$", "command": "bash ./hooks/guard.sh", "timeout": 10 },
-    { "event": "PreToolUse", "matcher": "^(Edit|Write)$", "command": "bash ./hooks/guard-files.sh", "timeout": 10 },
+    { "event": "PreToolUse", "matcher": "^Bash$", "command": "bash ./hooks/guard.sh", "timeout": 75 },
+    { "event": "PreToolUse", "matcher": "^(Edit|Write)$", "command": "bash ./hooks/guard-files.sh", "timeout": 75 },
     { "event": "PostToolUse", "matcher": "^(Edit|Write)$", "command": "bash ./hooks/verify.sh edit", "timeout": 10 },
     { "event": "PostToolUse", "matcher": "^Bash$", "command": "bash ./hooks/verify.sh ran", "timeout": 10 },
     { "event": "UserPromptSubmit", "command": "bash ./hooks/verify.sh prompt", "timeout": 10 },

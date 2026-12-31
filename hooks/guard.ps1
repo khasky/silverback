@@ -5,44 +5,27 @@ $ErrorActionPreference = 'Stop'
 
 $raw = [Console]::In.ReadToEnd()
 
-# Codex sends a turn_id with every tool call and Claude Code does not. Codex
-# parses "ask" but runs the call anyway. Confirm pushes and publish actions locally on Windows.
-$codex = $raw -match '"turn_id"\s*:'
-# Kimi Code documents deny and no ask, so there ask rules deny too.
-$kimi = $raw -match '"client_type"\s*:\s*"kimi'
+. "$PSScriptRoot/confirm.ps1"
+$desktop = Get-DesktopAgent $raw
 # Copilot CLI (its hooks file sets SILVERBACK_AGENT) reads the decision from
 # top-level fields and denies an exit-2 call without showing the reason. It
 # asks the user before a shell call itself, so there the block rules run, which
 # hold under --allow-all-tools too. Copilot handles its own prompts.
 $copilot = $env:SILVERBACK_AGENT -eq 'copilot'
-# Droid's "ask" leaves the decision to autonomy, not necessarily the user.
-$droid = [bool]$env:DROID_PLUGIN_ROOT
 # A Claude Code cloud session keeps running after the user closes the laptop,
 # and a prompt there holds it until they return: an ask rule denies instead.
 $remote = $env:CLAUDE_CODE_REMOTE -ceq 'true'
 # In auto mode Claude Code's classifier reviews every call the guard lets
 # through, so a switch set to auto leaves the call to it.
-$reviewed = $remote -or (-not $codex -and -not $kimi -and $raw -match '"permission_mode"\s*:\s*"auto"')
+$reviewed = $remote -or (-not $desktop -and $raw -match '"permission_mode"\s*:\s*"auto"')
 function Write-Decision([string]$message, [string]$switch) {
   $message = "silverback: $message"
   $decision = 'ask'
-  if ($kimi) {
+  if ($desktop) {
     $decision = 'deny'
-    $message += ' Kimi Code cannot ask for approval, so the call is blocked: the user runs it.'
-  } elseif ($droid) {
-    $decision = 'deny'
-    $message += ' No affirmative Windows confirmation was received. The user runs it'
-    if ($switch) { $message += ", or turns this check off with /silverback:guard $switch off" }
+    $message += ' No desktop confirmation was received. The user runs it'
+    if ($switch -and $desktop -ne 'Kimi Code') { $message += ", or turns this check off with /silverback:guard $switch off" }
     $message += '.'
-  } elseif ($codex) {
-    $decision = 'deny'
-    if ($switch -in 'push', 'publish') {
-      $message = "silverback: $switch blocked. No affirmative Windows confirmation was received for this command."
-    } else {
-      $message += ' Codex PreToolUse cannot prompt for confirmation, so the call is blocked: the user runs it'
-      if ($switch) { $message += ", or turns this check off with /silverback:guard $switch off" }
-      $message += '.'
-    }
   } elseif ($remote) {
     $decision = 'deny'
     $message += ' Nobody answers prompts in a cloud session, so the call is blocked: go on without it and name it in the report for the user to run.'
@@ -155,10 +138,10 @@ $blockRules = @(
      Message = 'touching the guard switch file. Only the user changes it, with /silverback:guard or /silverback:rules.' }
 )
 
-# A force push goes to the user. An agent that cannot ask from a hook blocks it.
+# Desktop confirmations cover a lease, never an unrestricted force push.
 $forcePush = $gitcall + 'push[^;&|]*(\s(-[A-Za-z0-9]*f[A-Za-z0-9]*|--force[^\s;&|]*)' + $end + '|\s[+][^\s;&|]+)'
 $unleased = $command -creplace '^([\s\S]*\s)--force-with-lease(=[^\s;&|)]+)?(?=[\s;&|)]|$)', '${1}lease'
-if ($codex -or $kimi -or $copilot -or ($droid -and ($unleased -match $forcePush -or $command -match '--no-force-with-lease'))) {
+if ($copilot -or ($desktop -and ($unleased -match $forcePush -or $command -match '--no-force-with-lease'))) {
   $blockRules += @{ Pattern = $forcePush; Unless = ''; Message = 'force-pushing. It changes what others already have.' }
 }
 
@@ -186,7 +169,7 @@ if ((Test-Command ($commit + $end)) -and (Get-SwitchState 'attribution') -ne 'of
       $toolInput.command -cmatch ($prefix + $flag + $value + $options + $flag) -or
       $toolInput.command -cmatch ($prefix + $flag + $multiline)) {
     $reason = 'use one inline commit subject without a body, sign-off or co-author.'
-    if ($droid) { $reason += ' If Droid adds a co-author, set includeCoAuthoredByDroid to false in Factory settings and start a new session.' }
+    if ($desktop -eq 'Droid') { $reason += ' If Droid adds a co-author, set includeCoAuthoredByDroid to false in Factory settings and start a new session.' }
     $issues += $reason
   }
 }
@@ -241,7 +224,7 @@ $askRules = @(
   # steps that finish or abandon a rebase already under way pass. So does an
   # amend on Codex, which would turn the prompt into a block of the one
   # rewrite a user asks for by name.
-  @{ Pattern = $(if ($codex) { '' } else { $gitcall + 'commit[^;&|]*--amend|' }) + 'git\s([^;&|]*\s)?rebase' + $end
+  @{ Pattern = $(if ($desktop -eq 'Codex') { '' } else { $gitcall + 'commit[^;&|]*--amend|' }) + 'git\s([^;&|]*\s)?rebase' + $end
      Unless = 'rebase\s+--(abort|continue|skip|quit|edit-todo|show-current-patch)'
      Message = 'this rewrites or discards commits (amend, rebase). Approve only if you asked for it.'
      Switch = 'history'
@@ -250,48 +233,18 @@ $askRules = @(
      Message = 'this deletes a branch whether or not it was merged. Approve only if you asked for it.'
      Switch = 'history' }
 )
-$pendingDialog = $null
 foreach ($rule in $askRules) {
   $state = if ($rule.Switch) { Get-SwitchState $rule.Switch } else { 'on' }
   if ($state -eq 'off' -or ($state -eq 'auto' -and $reviewed -and $rule.Auto)) { continue }
   if ((Test-Command $rule.Pattern) -and
       (-not $rule.Unless -or -not (Test-Command $rule.Unless))) {
-    if ($droid -and !$kimi -and !$remote) {
+    if ($desktop) {
       $kind = if ($rule.Switch) { $rule.Switch } else { 'lease' }
-      $answer = & "$PSScriptRoot/confirm.ps1" -Kind $kind -Payload $raw
+      $answer = Confirm-Request $desktop $kind $raw
       if ($answer -is [string] -and $answer -ceq 'confirmed') { exit 0 }
-      Write-Decision $rule.Message $rule.Switch
-      exit 0
-    }
-    # Finish evaluating the other rules before offering to run a compound command.
-    if ($codex -and !$kimi -and $rule.Switch -in 'push', 'publish') {
-      if (!$pendingDialog) { $pendingDialog = $rule }
-      continue
     }
     Write-Decision $rule.Message $rule.Switch
     exit 0
   }
-}
-
-if ($pendingDialog) {
-  $dialogTitle = if ($pendingDialog.Switch -eq 'publish') { 'Silverback - External action' } else { 'Silverback - Git push' }
-  try {
-    $text = "$($pendingDialog.Message)`n`nAllow this entire command once? (45 seconds)`n`nFolder: $($parsed.cwd)`n`n$($toolInput.command)"
-    if ($parsed.hook_event_name -eq 'PreToolUse' -and $parsed.cwd -and
-        $text -notmatch '[\x00-\x08\x0b\x0c\x0e-\x1f\p{Cf}]') {
-      if ($text.Length -gt 900) {
-        . "$PSScriptRoot/dialog.ps1"
-        if (Confirm-Dialog $dialogTitle $text 45) { exit 0 }
-      } else {
-        # Yes/No, warning icon, No selected, foreground. Only IDYES permits this call.
-        $shell = New-Object -ComObject WScript.Shell
-        $answer = $shell.Popup($text, 45, $dialogTitle, (4 -bor 48 -bor 256 -bor 65536))
-        if ($answer -eq 6) { exit 0 }
-      }
-    }
-  } catch {
-    # No desktop, unavailable COM or a failed dialog must leave the command blocked.
-  }
-  Write-Decision $pendingDialog.Message $pendingDialog.Switch
 }
 exit 0

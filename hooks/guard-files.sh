@@ -6,25 +6,15 @@
 # one. With the argument "read" it guards Read and Grep against secrets files.
 # Known ceiling: a file written through the shell (echo > AGENTS.md) is not seen.
 set -euo pipefail
-# Outside a Windows confirmation every match is bash's own [[ =~ ]],
+# Outside a desktop confirmation every match is bash's own [[ =~ ]],
 # since on Windows each child process costs a process start and the hook runs
 # before every edit.
 
 payload=$(cat)
 
-# Codex sends a turn_id and cannot ask (see guard.sh), so there the edit is
-# denied and the reason names the switch that turns this check off.
-codex=0
-re='"turn_id"[[:space:]]*:'
-if [[ $payload =~ $re ]]; then codex=1; fi
-kimi=0
-re='"client_type"[[:space:]]*:[[:space:]]*"kimi'
-if [[ $payload =~ $re ]]; then kimi=1; fi
-# Kimi Code lets a call through when a hook ends with any status but 2, so
-# there (see guard.sh) a guard that breaks blocks the call instead of waving it through.
-if [ "$kimi" = 1 ]; then
-  trap 'status=$?; if [ "$status" != 0 ] && [ "$status" != 2 ]; then echo "silverback: the guard failed (exit $status), so the call is blocked: the user runs it." >&2; exit 2; fi' EXIT
-fi
+here=${BASH_SOURCE[0]%[/\\]*}
+if [ "$here" = "${BASH_SOURCE[0]}" ]; then here=.; fi
+. "$here/confirm.sh"
 
 # The edited paths, one per line: file_path, notebook_path or (Copilot CLI)
 # path of an edit tool, or every "*** Add/Update/Delete File:" and
@@ -47,8 +37,6 @@ while [[ $rest =~ $path_re ]]; do
   paths+="$path"$'\n'
 done
 paths=${paths%$'\n'}
-here=${BASH_SOURCE[0]%[/\\]*}
-if [ "$here" = "${BASH_SOURCE[0]}" ]; then here=.; fi
 . "$here/switch.sh"
 
 # Three kinds of protected file, each with its own switch.
@@ -130,23 +118,12 @@ else
   message="silverback: this edits $hit, $what. Approve only if you asked for this edit."
 fi
 decision=ask
-re='"client_type"[[:space:]]*:[[:space:]]*"kimi'
-if [[ $payload =~ $re ]]; then
-  # Kimi Code documents deny and no ask.
+if [[ -n $desktop ]]; then
+  if [[ -n $kind ]] && confirm_request edit; then exit 0; fi
   decision=deny
-  message="$message Kimi Code cannot ask for approval, so the edit is blocked: the user makes it."
-elif [ -n "${DROID_PLUGIN_ROOT:-}" ]; then
-  if [[ -n $kind && ${CLAUDE_CODE_REMOTE:-} != true ]]; then
-    . "$here/confirm.sh"
-    if confirm_droid edit; then exit 0; fi
-  fi
-  decision=deny
-  message="$message No affirmative Windows confirmation was received. The user makes the edit."
-  if [ -n "$kind" ]; then message="${message%.}, or turns this check off with /silverback:guard $kind off."; fi
-elif [ "$codex" = 1 ]; then
-  decision=deny
-  message="$message Codex cannot ask for approval, so the edit is blocked: the user makes it."
-  if [ -n "$kind" ]; then message="${message%.}, or turns this check off with /silverback:guard $kind off."; fi
+  message="$message No desktop confirmation was received. The user makes the edit."
+  if [[ $desktop == 'Grok Build' ]]; then printf '%s\n' "$message" >&2; exit 2; fi
+  if [[ -n $kind && $desktop != 'Kimi Code' ]]; then message="${message%.}, or turns this check off with /silverback:guard $kind off."; fi
 elif [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then
   # A prompt in a cloud session waits for a user who left (see guard.sh).
   decision=deny

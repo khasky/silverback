@@ -1,4 +1,5 @@
-function Confirm-Dialog([string]$Title, [string]$Text, [int]$Seconds) {
+function Confirm-Dialog([string]$Title, [string]$Text, $Config) {
+  $Seconds = $Config.seconds
   Add-Type -AssemblyName System.Windows.Forms
   [System.Windows.Forms.Application]::EnableVisualStyles()
   $form = [System.Windows.Forms.Form]::new()
@@ -33,7 +34,7 @@ function Confirm-Dialog([string]$Title, [string]$Text, [int]$Seconds) {
     $form.Controls.Add($buttons)
     foreach ($label in 'No', 'Yes') {
       $button = [System.Windows.Forms.Button]::new()
-      $button.Text = if (!$env:DROID_PLUGIN_ROOT) { $label } elseif ($label -eq 'Yes') { 'Allow once' } else { 'Deny' }
+      $button.Text = if ($label -eq 'Yes') { $Config.allow } else { $Config.deny }
       $button.Size = [System.Drawing.Size]::new(122, 34)
       $button.DialogResult = $label
       $buttons.Controls.Add($button)
@@ -43,13 +44,13 @@ function Confirm-Dialog([string]$Title, [string]$Text, [int]$Seconds) {
     $countdown = [System.Windows.Forms.Label]::new()
     $countdown.AutoSize = $true
     $countdown.Margin = [System.Windows.Forms.Padding]::new(8, 10, 12, 0)
-    $countdown.Text = "Automatic denial in $Seconds s"
+    $countdown.Text = $Config.countdown -f $Seconds
     $buttons.Controls.Add($countdown)
     $timer.Interval = 200
     $timer.Add_Tick({
       $remaining = $Seconds - [Math]::Floor($elapsed.Elapsed.TotalSeconds)
       if ($remaining -le 0) { $form.Close(); return }
-      $countdown.Text = "Automatic denial in $remaining s"
+      $countdown.Text = $Config.countdown -f $remaining
     })
     $elapsed = [System.Diagnostics.Stopwatch]::StartNew()
     $timer.Start()
