@@ -15,8 +15,7 @@ $kimi = $raw -match '"client_type"\s*:\s*"kimi'
 # asks the user before a shell call itself, so there the block rules run, which
 # hold under --allow-all-tools too. Copilot handles its own prompts.
 $copilot = $env:SILVERBACK_AGENT -eq 'copilot'
-# Droid sets DROID_PLUGIN_ROOT for plugin hooks and reads "ask" as no decision
-# (see guard.sh), so there ask rules deny too.
+# Droid's "ask" leaves the decision to autonomy, not necessarily the user.
 $droid = [bool]$env:DROID_PLUGIN_ROOT
 # A Claude Code cloud session keeps running after the user closes the laptop,
 # and a prompt there holds it until they return: an ask rule denies instead.
@@ -32,7 +31,7 @@ function Write-Decision([string]$message, [string]$switch) {
     $message += ' Kimi Code cannot ask for approval, so the call is blocked: the user runs it.'
   } elseif ($droid) {
     $decision = 'deny'
-    $message += ' Droid cannot ask for approval from a hook, so the call is blocked: the user runs it'
+    $message += ' No affirmative Windows confirmation was received. The user runs it'
     if ($switch) { $message += ", or turns this check off with /silverback:guard $switch off" }
     $message += '.'
   } elseif ($codex) {
@@ -158,7 +157,8 @@ $blockRules = @(
 
 # A force push goes to the user. An agent that cannot ask from a hook blocks it.
 $forcePush = $gitcall + 'push[^;&|]*(\s(-[A-Za-z0-9]*f[A-Za-z0-9]*|--force[^\s;&|]*)' + $end + '|\s[+][^\s;&|]+)'
-if ($codex -or $kimi -or $copilot -or $droid) {
+$unleased = $command -creplace '^([\s\S]*\s)--force-with-lease(=[^\s;&|)]+)?(?=[\s;&|)]|$)', '${1}lease'
+if ($codex -or $kimi -or $copilot -or ($droid -and ($unleased -match $forcePush -or $command -match '--no-force-with-lease'))) {
   $blockRules += @{ Pattern = $forcePush; Unless = ''; Message = 'force-pushing. It changes what others already have.' }
 }
 
@@ -256,6 +256,13 @@ foreach ($rule in $askRules) {
   if ($state -eq 'off' -or ($state -eq 'auto' -and $reviewed -and $rule.Auto)) { continue }
   if ((Test-Command $rule.Pattern) -and
       (-not $rule.Unless -or -not (Test-Command $rule.Unless))) {
+    if ($droid -and !$kimi -and !$remote) {
+      $kind = if ($rule.Switch) { $rule.Switch } else { 'lease' }
+      $answer = & "$PSScriptRoot/confirm.ps1" -Kind $kind -Payload $raw
+      if ($answer -is [string] -and $answer -ceq 'confirmed') { exit 0 }
+      Write-Decision $rule.Message $rule.Switch
+      exit 0
+    }
     # Finish evaluating the other rules before offering to run a compound command.
     if ($codex -and !$kimi -and $rule.Switch -in 'push', 'publish') {
       if (!$pendingDialog) { $pendingDialog = $rule }
@@ -263,49 +270,6 @@ foreach ($rule in $askRules) {
     }
     Write-Decision $rule.Message $rule.Switch
     exit 0
-  }
-}
-function Confirm-LongCommand([string]$text) {
-  Add-Type -AssemblyName System.Windows.Forms
-  $form = [System.Windows.Forms.Form]::new()
-  $timer = [System.Windows.Forms.Timer]::new()
-  try {
-    $form.Text = $dialogTitle
-    $form.StartPosition = 'CenterScreen'
-    $form.TopMost = $true
-    $form.ClientSize = [System.Drawing.Size]::new(720, 450)
-    $box = [System.Windows.Forms.TextBox]::new()
-    $box.Multiline = $true
-    $box.ReadOnly = $true
-    $box.ScrollBars = 'Vertical'
-    $box.Dock = 'Fill'
-    $text = $text -replace "\r\n?|\n", "`r`n"
-    $box.Text = $text
-    $form.Controls.Add($box)
-
-    $buttons = [System.Windows.Forms.FlowLayoutPanel]::new()
-    $buttons.Dock = 'Bottom'
-    $buttons.FlowDirection = 'RightToLeft'
-    $buttons.AutoSize = $true
-    $form.Controls.Add($buttons)
-    foreach ($label in 'Yes', 'No') {
-      $button = [System.Windows.Forms.Button]::new()
-      $button.Text = $label
-      $button.DialogResult = $label
-      $buttons.Controls.Add($button)
-    }
-    $no = $buttons.Controls[1]
-    $form.CancelButton = $no
-    $form.ActiveControl = $no
-    $timer.Interval = 45000
-    $timer.Add_Tick({ $form.Close() })
-    if ($box.Text -cne $text) { return $false }
-    $elapsed = [System.Diagnostics.Stopwatch]::StartNew()
-    $timer.Start()
-    return $form.ShowDialog() -eq [System.Windows.Forms.DialogResult]::Yes -and $elapsed.ElapsedMilliseconds -lt $timer.Interval
-  } finally {
-    $timer.Dispose()
-    $form.Dispose()
   }
 }
 
@@ -316,7 +280,8 @@ if ($pendingDialog) {
     if ($parsed.hook_event_name -eq 'PreToolUse' -and $parsed.cwd -and
         $text -notmatch '[\x00-\x08\x0b\x0c\x0e-\x1f\p{Cf}]') {
       if ($text.Length -gt 900) {
-        if (Confirm-LongCommand $text) { exit 0 }
+        . "$PSScriptRoot/dialog.ps1"
+        if (Confirm-Dialog $dialogTitle $text 45) { exit 0 }
       } else {
         # Yes/No, warning icon, No selected, foreground. Only IDYES permits this call.
         $shell = New-Object -ComObject WScript.Shell

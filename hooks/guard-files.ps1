@@ -101,9 +101,12 @@ if ($raw -match '"client_type"\s*:\s*"kimi') {
   $decision = 'deny'
   $message += ' Kimi Code cannot ask for approval, so the edit is blocked: the user makes it.'
 } elseif ($env:DROID_PLUGIN_ROOT) {
-  # Droid reads ask as no decision (see guard.sh).
+  if ($kind -and $env:CLAUDE_CODE_REMOTE -cne 'true') {
+    $answer = & "$PSScriptRoot/confirm.ps1" -Kind edit -Payload $raw
+    if ($answer -is [string] -and $answer -ceq 'confirmed') { exit 0 }
+  }
   $decision = 'deny'
-  $message += ' Droid cannot ask for approval from a hook, so the edit is blocked: the user makes it.'
+  $message += ' No affirmative Windows confirmation was received. The user makes the edit.'
   if ($kind) { $message = $message.TrimEnd('.') + ", or turns this check off with /silverback:guard $kind off." }
 } elseif ($codex) {
   $decision = 'deny'

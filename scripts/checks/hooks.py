@@ -495,10 +495,7 @@ def plugin_guard_on_copilot_only_blocks() -> list[str]:
     return found
 
 
-# Droid (DROID_PLUGIN_ROOT set) reads a hook's "ask" as no decision and runs
-# the call at its autonomy level, so there every ask rule denies and names its
-# switch, and a force push is a block rule. Payloads in the shape droid 1.38.0
-# sends: Execute, Create and ApplyPatch, with its patch text in input.
+# Without a working folder no operation can be confirmed, even on Windows.
 GUARD_DROID_CASES = [
     ("guard", {"tool_name": "Execute", "tool_input": {"command": 'git commit -m "Fix search"'}}, None, ""),
     ("guard", {"tool_name": "Execute", "tool_input": {
@@ -511,6 +508,8 @@ GUARD_DROID_CASES = [
     ("guard", {"tool_name": "Execute", "tool_input": {"command": "rm -rf node_modules dist"}},
      "deny", "/silverback:guard delete off"),
     ("guard", {"tool_name": "Execute", "tool_input": {"command": "git push --force origin main"}}, "block", ""),
+    ("guard", {"tool_name": "Execute", "tool_input": {"command": "git rebase main"}}, "deny", ""),
+    ("guard", {"tool_name": "Execute", "tool_input": {"command": "git push --force-with-lease origin topic"}}, "deny", ""),
     ("guard", {"tool_name": "Execute", "tool_input": {"command": "git reset --hard"}}, "block", ""),
     ("guard", {"tool_name": "Execute", "tool_input": {"command": "git status"}}, None, ""),
     ("guard-files", {"tool_name": "Create", "tool_input": {"file_path": "C:\\r\\AGENTS.md", "content": "x"}},
@@ -523,12 +522,83 @@ GUARD_DROID_CASES = [
 ]
 
 
-def plugin_guard_on_droid_denies_what_it_would_ask() -> list[str]:
+def droid_dialog(runtime, root, env) -> list[str]:
+    # Only the throwaway plugin copy replaces ShowDialog. Exercise the real
+    # form setup, including the PowerShell child started by Git Bash.
+    patch = "*** Begin Patch\n*** Update File: AGENTS.md\n@@\n-old\n+new\n*** Update File: .gitignore\n@@\n-x\n+y\n*** End Patch"
+    lease = "git push --force-with-lease=refs/heads/topic:abc123 origin topic"
+    found = []
+    for tool, args, answer, expected, shown in [
+        ("Execute", {"command": "git rebase origin/main"}, "Yes", None, True),
+        ("Execute", {"command": "git rebase origin/main"}, "No", "deny", True),
+        ("Execute", {"command": "git rebase origin/main"}, "Cancel", "deny", True),
+        ("Execute", {"command": "git rebase origin/main"}, "timeout", "deny", True),
+        ("Execute", {"command": "git rebase origin/main"}, "error", "deny", True),
+        ("Execute", {"command": "git push origin topic"}, "Yes", None, True),
+        ("Execute", {"command": "git push --force-with-lease origin topic"}, "No", "deny", True),
+        ("Execute", {"command": lease}, "Yes", None, True),
+        ("Execute", {"command": lease + " --no-force-with-lease"}, "Yes", "block", False),
+        ("Execute", {"command": lease + " --force"}, "Yes", "block", False),
+        ("Execute", {"command": lease + "; git push -f origin topic"}, "Yes", "block", False),
+        ("Execute", {"command": lease + " +other"}, "Yes", "block", False),
+        ("Execute", {"command": "git rebase main; git reset --hard"}, "Yes", "block", False),
+        ("Execute", {"command": "git push --no-verify origin topic"}, "Yes", "block", False),
+        ("Execute", {"command": "git commit --amend -m 'Subject' -m 'Body'"}, "Yes", "block", False),
+        ("Execute", {"command": "gh pr merge 42"}, "Yes", None, True),
+        ("Execute", {"command": "rm -rf build"}, "No", "deny", True),
+        ("Execute", {"command": "git push origin " + "a" * 950 + "\ngit status"}, "Yes", None, True),
+        ("Execute", {"command": "git push origin \u202etopic"}, "Yes", "deny", False),
+        ("Execute", {"command": "git status"}, "Yes", None, False),
+        ("Create", {"file_path": "C:/work/AGENTS.md", "content": "new"}, "Yes", None, True),
+        ("Edit", {"file_path": "C:/work/.gitignore", "old_str": "a", "new_str": "b"}, "error", "deny", True),
+        ("ApplyPatch", {"input": patch}, "No", "deny", True),
+        ("ApplyPatch", {"input": patch}, "Yes", None, True),
+    ]:
+        payload = json.dumps({"hook_event_name": "PreToolUse", "permission_mode": "auto-high",
+                              "cwd": "C:/work", "tool_name": tool, "tool_input": args})
+        hook = "guard" if tool == "Execute" else "guard-files"
+        sample = args.get("command") or args.get("input") or args["file_path"]
+        dialog_env = {**env, "TEST_LONG_COMMAND": json.dumps(sample), "TEST_ANSWER": answer}
+        if "--force-with-lease" in sample:
+            dialog_env["CLAUDE_PLUGIN_OPTION_PUSH"] = "false"
+        run = run_hook(runtime, root, hook, [], payload, dialog_env)
+        got = decision_of(run)
+        if got != expected or ("dialog-shown" in run.stderr) != shown or "bad-dialog" in run.stderr:
+            found.append(f"{runtime[0]} {tool} {sample[:60]!r} {answer}: {got}, {run.stderr}")
+    return found
+
+
+def plugin_guard_on_droid() -> list[str]:
     runtimes, found = hook_runtimes()
+    for hook in plugin_hooks():
+        if hook["event"] == "PreToolUse" and "guard" in hook["command"] and not hook["command"].endswith(" read"):
+            if hook.get("timeout", 0) <= 60 or hook.get("onFailure") != "block":
+                found.append(f"{hook['command']} must outlive the dialog and fail closed")
     with tempfile.TemporaryDirectory() as scratch:
         root = plugin_copy(scratch)
         env = {**scratch_home(pathlib.Path(scratch) / "home"), "DROID_PLUGIN_ROOT": str(root)}
+        if os.name == "nt":
+            with (root / "hooks/dialog.ps1").open("a", encoding="utf-8") as stub:
+                stub.write(r"""
+Update-TypeData -TypeName System.Windows.Forms.Form -MemberType ScriptMethod -MemberName ShowDialog -Force -Value {
+  [Console]::Error.WriteLine("dialog-shown")
+  $box = $this.Controls | Where-Object { $_ -is [System.Windows.Forms.TextBox] }
+  $expected = (ConvertFrom-Json -InputObject $env:TEST_LONG_COMMAND).Replace("`n", "`r`n")
+  $buttons = $this.Controls | Where-Object { $_ -is [Windows.Forms.FlowLayoutPanel] }
+  if (!$box.ReadOnly -or !$box.Text.Contains('C:/work') -or !$box.Text.Contains($expected) -or
+      $this.ActiveControl.DialogResult -ne 'No' -or $this.CancelButton.DialogResult -ne 'No' -or
+      !$buttons.Controls[2].Text.Contains('60 s')) {
+    [Console]::Error.WriteLine('bad-dialog')
+    throw 'Wrong dialog content or default'
+  }
+  if ($env:TEST_ANSWER -eq 'timeout') { return [System.Windows.Forms.DialogResult]::None }
+  if ($env:TEST_ANSWER -eq 'error') { throw 'No desktop' }
+  return [System.Windows.Forms.DialogResult]$env:TEST_ANSWER
+}
+""")
         for runtime in runtimes:
+            if os.name == "nt":
+                found.extend(droid_dialog(runtime, root, env))
             for hook, payload, expect, switch in GUARD_DROID_CASES:
                 payload = {"permission_mode": "auto-high", "hook_event_name": "PreToolUse", **payload}
                 run = run_hook(runtime, root, hook, [], json.dumps(payload), env)
@@ -1334,8 +1404,7 @@ GATES = [
     ("the read guard keeps secrets files out of the transcript", plugin_read_guard_keeps_secrets_files_closed),
     ("on Copilot CLI the guard only answers block rules",
      plugin_guard_on_copilot_only_blocks),
-    ("on Droid the guards deny what they would ask and name the switch",
-     plugin_guard_on_droid_denies_what_it_would_ask),
+    ("on Droid the guards deny unconfirmed commands and edits", plugin_guard_on_droid),
     ("the attribution switch alone drops the no-assistant-trace rule from the core",
      plugin_attribution_switch_drops_the_trace_rule),
     ("/silverback:guard turns the push and recursive-delete prompts off and on", plugin_guard_switch_turns_prompts_off_and_on),

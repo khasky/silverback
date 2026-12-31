@@ -7,7 +7,7 @@
 # discarded file changes and history rewrites.
 # Known ceiling: the patterns see the command text, not its syntax, so a
 # forbidden word inside a quoted argument matches too.
-# Past reading stdin it starts no process: every match is bash's own [[ =~ ]]
+# Outside a Windows confirmation every match is bash's own [[ =~ ]]
 # (POSIX ERE, the same syntax grep -E took), since on Windows each child process
 # costs a process start and the hook runs before every shell call.
 set -euo pipefail
@@ -36,9 +36,7 @@ fi
 # hold under --allow-all-tools too. Copilot handles its own prompts.
 copilot=0
 if [ "${SILVERBACK_AGENT:-}" = copilot ]; then copilot=1; fi
-# Droid sets DROID_PLUGIN_ROOT for plugin hooks and Claude Code does not. Droid
-# reads "ask" as no decision and runs the call at its autonomy level (checked on
-# droid 1.38.0), so there every ask rule denies instead.
+# Droid's "ask" leaves the decision to autonomy, not necessarily the user.
 droid=0
 if [ -n "${DROID_PLUGIN_ROOT:-}" ]; then droid=1; fi
 # A Claude Code cloud session keeps running after the user closes the laptop,
@@ -59,7 +57,7 @@ decide() {
     message="$message Kimi Code cannot ask for approval, so the call is blocked: the user runs it."
   elif [ "$droid" = 1 ]; then
     decision=deny
-    message="$message Droid cannot ask for approval from a hook, so the call is blocked: the user runs it"
+    message="$message No affirmative Windows confirmation was received. The user runs it"
     if [ -n "$2" ]; then message="$message, or turns this check off with /silverback:guard $2 off"; fi
     message="$message."
   elif [ "$codex" = 1 ]; then
@@ -201,8 +199,16 @@ block_rules=(
 
 # A force push goes to the user. An agent that cannot ask from a hook blocks it.
 force_push="${gitcall}push[^;&|]*([[:space:]](-[[:alnum:]]*f[[:alnum:]]*|--force[^[:space:];&|]*)${end}|[[:space:]][+][^[:space:];&|]+)"
-if [ "$codex" = 1 ] || [ "$kimi" = 1 ] || [ "$copilot" = 1 ] || [ "$droid" = 1 ]; then
+if [ "$codex" = 1 ] || [ "$kimi" = 1 ] || [ "$copilot" = 1 ]; then
   block_rules+=("$force_push" '' 'force-pushing. It changes what others already have.')
+elif [ "$droid" = 1 ] && matches "$force_push"; then
+  # Mask only a complete lease option. A second push, -f or +ref still vetoes the call.
+  lease="^(.*[[:space:]])--force-with-lease(=[^[:space:];&|)]+)?(${end}.*)$"
+  unleased=$command
+  if [[ $command =~ $lease ]]; then unleased="${BASH_REMATCH[1]}lease${BASH_REMATCH[3]}"; fi
+  if [[ $unleased =~ $force_push ]] || matches '--no-force-with-lease'; then
+    block_rules+=("$force_push" '' 'force-pushing. It changes what others already have.')
+  fi
 fi
 
 # A literal search is data. Keep checking compound commands and substitutions.
@@ -324,6 +330,10 @@ for ((i = 0; i < ${#ask_rules[@]}; i += 5)); do
       switch_state "$switch"
       if [ "$switch_value" = off ]; then continue; fi
       if [ "$switch_value" = auto ] && [ "$reviewed" = 1 ] && [ "${ask_rules[i + 4]}" = auto ]; then continue; fi
+    fi
+    if [ "$droid" = 1 ] && [ "$kimi" = 0 ] && [ "$remote" = 0 ]; then
+      . "$here/confirm.sh"
+      if confirm_droid "${switch:-lease}"; then exit 0; fi
     fi
     decide "${ask_rules[i + 2]}" "$switch"
     exit 0

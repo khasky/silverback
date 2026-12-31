@@ -6,7 +6,7 @@
 # one. With the argument "read" it guards Read and Grep against secrets files.
 # Known ceiling: a file written through the shell (echo > AGENTS.md) is not seen.
 set -euo pipefail
-# Past reading stdin it starts no process: every match is bash's own [[ =~ ]],
+# Outside a Windows confirmation every match is bash's own [[ =~ ]],
 # since on Windows each child process costs a process start and the hook runs
 # before every edit.
 
@@ -136,9 +136,12 @@ if [[ $payload =~ $re ]]; then
   decision=deny
   message="$message Kimi Code cannot ask for approval, so the edit is blocked: the user makes it."
 elif [ -n "${DROID_PLUGIN_ROOT:-}" ]; then
-  # Droid reads ask as no decision (see guard.sh).
+  if [[ -n $kind && ${CLAUDE_CODE_REMOTE:-} != true ]]; then
+    . "$here/confirm.sh"
+    if confirm_droid edit; then exit 0; fi
+  fi
   decision=deny
-  message="$message Droid cannot ask for approval from a hook, so the edit is blocked: the user makes it."
+  message="$message No affirmative Windows confirmation was received. The user makes the edit."
   if [ -n "$kind" ]; then message="${message%.}, or turns this check off with /silverback:guard $kind off."; fi
 elif [ "$codex" = 1 ]; then
   decision=deny
